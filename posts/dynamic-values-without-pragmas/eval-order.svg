@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" role="img" aria-labelledby="title desc">
+  <title id="title">The callee is read before arguments are evaluated</title>
+  <desc id="desc">A sequence diagram for api.add(replace(), 7). The field read captures the old function, replace mutates the table, then the call still uses the captured old function.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#315B43" stroke-width="1.5"/>
+    </marker>
+  </defs>
+
+  <rect width="900" height="330" fill="#FBF8F1"/>
+  <text x="24" y="32" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#2E342D">Evaluation order is part of the optimization contract</text>
+
+  <g font-family="system-ui, sans-serif" font-size="11.5" fill="#2E342D" text-anchor="middle">
+    <text x="100" y="62" font-weight="700">source</text>
+    <text x="280" y="62" font-weight="700">api.add</text>
+    <text x="450" y="62" font-weight="700">arg 1</text>
+    <text x="620" y="62" font-weight="700">arg 2</text>
+    <text x="800" y="62" font-weight="700">captured call</text>
+  </g>
+
+  <g stroke="#C8B9A3" stroke-dasharray="4 4">
+    <line x1="100" y1="72" x2="100" y2="296"/>
+    <line x1="280" y1="72" x2="280" y2="296"/>
+    <line x1="450" y1="72" x2="450" y2="296"/>
+    <line x1="620" y1="72" x2="620" y2="296"/>
+    <line x1="800" y1="72" x2="800" y2="296"/>
+  </g>
+
+  <g stroke="#315B43" stroke-width="1.5" marker-end="url(#arrow)">
+    <line x1="100" y1="102" x2="280" y2="102"/>
+    <line x1="280" y1="142" x2="100" y2="142"/>
+    <line x1="100" y1="184" x2="450" y2="184"/>
+    <line x1="100" y1="224" x2="620" y2="224"/>
+    <line x1="100" y1="268" x2="800" y2="268"/>
+  </g>
+
+  <g font-family="system-ui, sans-serif" font-size="10.5" fill="#77776D">
+    <text x="190" y="94" text-anchor="middle">1. read field</text>
+    <text x="190" y="134" text-anchor="middle">2. old function captured</text>
+    <text x="275" y="176" text-anchor="middle">3. replace() mutates api.add</text>
+    <text x="360" y="216" text-anchor="middle">4. literal 7</text>
+    <text x="450" y="260" text-anchor="middle">5. call old function</text>
+  </g>
+
+  <rect x="330" y="150" width="240" height="50" rx="8" fill="#F3EEE3" stroke="#B86648" stroke-dasharray="5 4"/>
+  <text x="450" y="170" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#B86648">mutation happens here</text>
+  <text x="450" y="188" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#2E342D">but must not redirect the call</text>
+</svg>

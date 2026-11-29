@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 350" role="img" aria-labelledby="title desc">
+  <title id="title">Guard outcomes become a versioned profile</title>
+  <desc id="desc">A training build writes hit and fall counters keyed by source line. A digest and version gate the profile. A fixed threshold decides whether an optional inline string probe is skipped; the canonical helper remains.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#315B43" stroke-width="1.6"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="350" fill="#FBF8F1"/>
+  <text x="24" y="32" font-family="system-ui, sans-serif" font-size="17" font-weight="700" fill="#2E342D">From measured falls to one narrow emission decision</text>
+
+  <g font-family="system-ui, sans-serif" text-anchor="middle">
+    <rect x="30" y="72" width="150" height="76" rx="10" fill="#E8E2D5" stroke="#C8B9A3"/>
+    <text x="105" y="101" font-size="12" font-weight="700" fill="#2E342D">training build</text>
+    <text x="105" y="122" font-size="10.5" fill="#77776D">lr_profile_event</text>
+
+    <rect x="220" y="72" width="150" height="76" rx="10" fill="#E8E2D5" stroke="#C8B9A3"/>
+    <text x="295" y="101" font-size="12" font-weight="700" fill="#2E342D">sorted counters</text>
+    <text x="295" y="122" font-size="10.5" fill="#77776D">line  hits  falls</text>
+
+    <rect x="410" y="72" width="160" height="76" rx="10" fill="#E8E2D5" stroke="#C8B9A3"/>
+    <text x="490" y="101" font-size="12" font-weight="700" fill="#2E342D">version + digest</text>
+    <text x="490" y="122" font-size="10.5" fill="#77776D">stale means default</text>
+
+    <rect x="610" y="72" width="160" height="76" rx="10" fill="#315B43"/>
+    <text x="690" y="101" font-size="12" font-weight="700" fill="#FBF8F1">fixed threshold</text>
+    <text x="690" y="122" font-size="10.5" fill="#E8E2D5">100+ and &gt;95% falls</text>
+
+    <rect x="810" y="72" width="80" height="76" rx="10" fill="#315B43"/>
+    <text x="850" y="101" font-size="11" font-weight="700" fill="#FBF8F1">skip</text>
+    <text x="850" y="122" font-size="10" fill="#E8E2D5">optional only</text>
+  </g>
+
+  <g stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)">
+    <line x1="180" y1="110" x2="216" y2="110"/>
+    <line x1="370" y1="110" x2="406" y2="110"/>
+    <line x1="570" y1="110" x2="606" y2="110"/>
+    <line x1="770" y1="110" x2="806" y2="110"/>
+  </g>
+
+  <rect x="260" y="194" width="400" height="84" rx="12" fill="#F3EEE3" stroke="#315B43" stroke-width="2"/>
+  <text x="460" y="223" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#2E342D">skipping a probe is not guard removal</text>
+  <text x="460" y="247" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">canonical lr_index still handles metatables, strings, coercion, and errors</text>
+  <line x1="690" y1="148" x2="560" y2="194" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <g font-family="system-ui, sans-serif" font-size="11" fill="#77776D" text-anchor="middle">
+    <text x="105" y="188">LUACOMP_PROFILE</text>
+    <text x="295" y="188">source-line ids</text>
+    <text x="490" y="188">compiler + source</text>
+    <text x="690" y="188">no learned weights</text>
+  </g>
+
+  <text x="460" y="316" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#B86648">If the evidence is missing, malformed, or stale: warn and emit the default IR.</text>
+</svg>
