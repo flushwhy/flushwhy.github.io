@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 270" role="img" aria-labelledby="title desc">
+  <title id="title">Warm-up separates a cold artifact from steady state</title>
+  <desc id="desc">A freshly written executable pays a one-time cold start, then three warm-ups, then measured samples feed median, p95, p99, max, CV and tail reporting.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#315B43" stroke-width="1.6"/>
+    </marker>
+  </defs>
+
+  <rect width="900" height="270" fill="#FBF8F1"/>
+  <text x="24" y="34" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#2E342D">What the stopwatch actually sees</text>
+
+  <rect x="30" y="70" width="170" height="86" rx="12" fill="#E8E2D5" stroke="#C8B9A3"/>
+  <text x="115" y="100" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#2E342D">fresh executable</text>
+  <text x="115" y="122" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">AV + page cache</text>
+  <text x="115" y="140" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">one-time cold start</text>
+
+  <line x1="200" y1="113" x2="248" y2="113" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <rect x="250" y="70" width="170" height="86" rx="12" fill="#F3EEE3" stroke="#315B43"/>
+  <text x="335" y="100" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#315B43">3 warm-ups</text>
+  <text x="335" y="122" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">discard, do not average</text>
+  <text x="335" y="140" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">warm both engines</text>
+
+  <line x1="420" y1="113" x2="468" y2="113" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <rect x="470" y="70" width="170" height="86" rx="12" fill="#E8E2D5" stroke="#315B43"/>
+  <text x="555" y="100" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#2E342D">51 / 201 runs</text>
+  <text x="555" y="122" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">interleaved engines</text>
+  <text x="555" y="140" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">high-resolution clock</text>
+
+  <line x1="640" y1="113" x2="688" y2="113" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <rect x="690" y="70" width="180" height="86" rx="12" fill="#315B43" stroke="#315B43"/>
+  <text x="780" y="96" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#FBF8F1">report the shape</text>
+  <text x="780" y="117" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#F3EEE3">median · p95 · p99</text>
+  <text x="780" y="135" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#F3EEE3">max · CV · tail</text>
+
+  <rect x="30" y="185" width="840" height="52" rx="10" fill="#F3EEE3" stroke="#B86648" stroke-dasharray="6 4"/>
+  <text x="50" y="207" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#B86648">Cold artifact from one pass:</text>
+  <text x="50" y="225" font-family="system-ui, sans-serif" font-size="11.5" fill="#2E342D">first run 91.6 ms, then 4.8–5.2 ms — that is an environment event, not a compiler regression.</text>
+</svg>

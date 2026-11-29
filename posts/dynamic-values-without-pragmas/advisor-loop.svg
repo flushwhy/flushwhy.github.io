@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" role="img" aria-labelledby="title desc">
+  <title id="title">The guarded-path advisor loop</title>
+  <desc id="desc">Training builds count probe hits and falls. A versioned profile feeds a deterministic threshold check. Advisor builds may skip an optional inline probe, but the canonical helper still runs.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#315B43" stroke-width="1.6"/>
+    </marker>
+  </defs>
+
+  <rect width="900" height="330" fill="#FBF8F1"/>
+  <text x="24" y="32" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#2E342D">Profiles choose which optional shortcut to skip</text>
+
+  <rect x="30" y="70" width="160" height="74" rx="10" fill="#E8E2D5" stroke="#C8B9A3"/>
+  <text x="110" y="98" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#2E342D">training build</text>
+  <text x="110" y="120" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#77776D">hit / fall counters</text>
+
+  <line x1="190" y1="107" x2="238" y2="107" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <rect x="240" y="70" width="170" height="74" rx="10" fill="#F3EEE3" stroke="#315B43"/>
+  <text x="325" y="98" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#315B43">profile v1</text>
+  <text x="325" y="120" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#77776D">source digest</text>
+
+  <line x1="410" y1="107" x2="458" y2="107" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <rect x="460" y="70" width="180" height="74" rx="10" fill="#E8E2D5" stroke="#315B43"/>
+  <text x="550" y="98" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#2E342D">fixed threshold</text>
+  <text x="550" y="120" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#77776D">≥100 samples, &gt;95% falls</text>
+
+  <line x1="640" y1="107" x2="688" y2="107" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <rect x="690" y="70" width="180" height="74" rx="10" fill="#315B43"/>
+  <text x="780" y="98" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FBF8F1">advisor build</text>
+  <text x="780" y="120" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#F3EEE3">skip probe at that line</text>
+
+  <rect x="120" y="200" width="300" height="72" rx="10" fill="#F3EEE3" stroke="#315B43"/>
+  <text x="270" y="228" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#315B43">optional inline probe</text>
+  <text x="270" y="250" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#77776D">pointer identity + node tag</text>
+
+  <rect x="480" y="200" width="300" height="72" rx="10" fill="#E8E2D5" stroke="#B86648"/>
+  <text x="630" y="228" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#B86648">canonical lr_index / lr_setindex</text>
+  <text x="630" y="250" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" fill="#2E342D">metatables, coercion, errors, misses</text>
+
+  <line x1="780" y1="144" x2="780" y2="176" stroke="#315B43" stroke-width="1.6"/>
+  <line x1="780" y1="176" x2="630" y2="176" stroke="#315B43" stroke-width="1.6"/>
+  <line x1="630" y1="176" x2="630" y2="200" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <text x="450" y="306" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" fill="#77776D">Skipping a shortcut is not removing a guard. Default builds emit byte-identical IR.</text>
+</svg>

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 210" role="img" aria-labelledby="title desc">
+  <title id="title">Seven stages from generic arithmetic to advisory profiles</title>
+  <desc id="desc">A timeline of stages one through seven: guarded arithmetic, upvalues, callable side entries, global cache, unified table access, emission bookkeeping, and the guarded-path advisor.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#315B43" stroke-width="1.5"/>
+    </marker>
+  </defs>
+
+  <rect width="1000" height="210" fill="#FBF8F1"/>
+  <text x="24" y="32" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#2E342D">No new syntax. One guarded idea, applied in seven places.</text>
+
+  <g font-family="system-ui, sans-serif">
+    <rect x="22" y="62" width="122" height="82" rx="10" fill="#E8E2D5" stroke="#C8B9A3"/>
+    <text x="83" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="#B86648">STAGE 1</text>
+    <text x="83" y="105" text-anchor="middle" font-size="10.5" fill="#2E342D">guarded</text>
+    <text x="83" y="121" text-anchor="middle" font-size="10.5" fill="#2E342D">arithmetic</text>
+
+    <rect x="162" y="62" width="122" height="82" rx="10" fill="#F3EEE3" stroke="#315B43"/>
+    <text x="223" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="#B86648">STAGE 2</text>
+    <text x="223" y="105" text-anchor="middle" font-size="10.5" fill="#2E342D">numeric</text>
+    <text x="223" y="121" text-anchor="middle" font-size="10.5" fill="#2E342D">upvalues</text>
+
+    <rect x="302" y="62" width="122" height="82" rx="10" fill="#E8E2D5" stroke="#C8B9A3"/>
+    <text x="363" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="#B86648">STAGE 3</text>
+    <text x="363" y="105" text-anchor="middle" font-size="10.5" fill="#2E342D">callable</text>
+    <text x="363" y="121" text-anchor="middle" font-size="10.5" fill="#2E342D">side entries</text>
+
+    <rect x="442" y="62" width="122" height="82" rx="10" fill="#F3EEE3" stroke="#315B43"/>
+    <text x="503" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="#B86648">STAGE 4</text>
+    <text x="503" y="105" text-anchor="middle" font-size="10.5" fill="#2E342D">typed global</text>
+    <text x="503" y="121" text-anchor="middle" font-size="10.5" fill="#2E342D">cache</text>
+
+    <rect x="582" y="62" width="122" height="82" rx="10" fill="#E8E2D5" stroke="#C8B9A3"/>
+    <text x="643" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="#B86648">STAGE 5</text>
+    <text x="643" y="105" text-anchor="middle" font-size="10.5" fill="#2E342D">unified field</text>
+    <text x="643" y="121" text-anchor="middle" font-size="10.5" fill="#2E342D">probe</text>
+
+    <rect x="722" y="62" width="122" height="82" rx="10" fill="#F3EEE3" stroke="#315B43"/>
+    <text x="783" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="#B86648">STAGE 6</text>
+    <text x="783" y="105" text-anchor="middle" font-size="10.5" fill="#2E342D">emission</text>
+    <text x="783" y="121" text-anchor="middle" font-size="10.5" fill="#2E342D">claims</text>
+
+    <rect x="862" y="62" width="116" height="82" rx="10" fill="#315B43"/>
+    <text x="920" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="#F3EEE3">STAGE 7</text>
+    <text x="920" y="105" text-anchor="middle" font-size="10.5" fill="#FBF8F1">advisory</text>
+    <text x="920" y="121" text-anchor="middle" font-size="10.5" fill="#FBF8F1">profile</text>
+  </g>
+
+  <g stroke="#315B43" stroke-width="1.4" marker-end="url(#arrow)">
+    <line x1="144" y1="103" x2="160" y2="103"/>
+    <line x1="284" y1="103" x2="300" y2="103"/>
+    <line x1="424" y1="103" x2="440" y2="103"/>
+    <line x1="564" y1="103" x2="580" y2="103"/>
+    <line x1="704" y1="103" x2="720" y2="103"/>
+    <line x1="844" y1="103" x2="860" y2="103"/>
+  </g>
+
+  <text x="500" y="175" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" fill="#77776D">Invariant at every step: evaluate once, guard early, fall back to canonical Lua semantics.</text>
+</svg>

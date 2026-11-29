@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 390" role="img" aria-labelledby="title desc">
+  <title id="title">Speed and stability are separate axes</title>
+  <desc id="desc">A two by two map separating fast and steady, slow and steady, fast but spiky, and slow and spiky.</desc>
+
+  <rect width="820" height="390" fill="#FBF8F1"/>
+  <text x="24" y="34" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#2E342D">Do not collapse two axes into one number</text>
+
+  <line x1="70" y1="70" x2="70" y2="340" stroke="#77776D" stroke-width="1.5"/>
+  <line x1="70" y1="340" x2="770" y2="340" stroke="#77776D" stroke-width="1.5"/>
+  <line x1="420" y1="70" x2="420" y2="340" stroke="#C8B9A3" stroke-dasharray="5 4"/>
+  <line x1="70" y1="205" x2="770" y2="205" stroke="#C8B9A3" stroke-dasharray="5 4"/>
+
+  <text x="420" y="365" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#77776D">steady-state speed →</text>
+  <text x="28" y="205" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#77776D" transform="rotate(-90 28 205)">predictability →</text>
+
+  <rect x="86" y="86" width="318" height="103" rx="10" fill="#E8E2D5" stroke="#C8B9A3"/>
+  <text x="245" y="116" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#2E342D">slow + steady</text>
+  <text x="245" y="139" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">honest parking lot</text>
+  <text x="245" y="158" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">field_access, game logic</text>
+
+  <rect x="436" y="86" width="318" height="103" rx="10" fill="#315B43"/>
+  <text x="595" y="116" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#FBF8F1">fast + steady</text>
+  <text x="595" y="139" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#F3EEE3">the target</text>
+  <text x="595" y="158" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#F3EEE3">keep these wins</text>
+
+  <rect x="86" y="222" width="318" height="103" rx="10" fill="#F3EEE3" stroke="#B86648"/>
+  <text x="245" y="252" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#B86648">slow + spiky</text>
+  <text x="245" y="275" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#2E342D">fix the harness first</text>
+  <text x="245" y="294" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#2E342D">then argue about code</text>
+
+  <rect x="436" y="222" width="318" height="103" rx="10" fill="#F3EEE3" stroke="#B86648"/>
+  <text x="595" y="252" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#B86648">fast + spiky</text>
+  <text x="595" y="275" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#2E342D">suspect the measurement</text>
+  <text x="595" y="294" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#2E342D">a median can lie here</text>
+</svg>

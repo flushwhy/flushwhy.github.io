@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 430" role="img" aria-labelledby="title desc">
+  <title id="title">Two advisors with the same authority boundary</title>
+  <desc id="desc">The shipped guard-outcome advisor and the design-only memory-risk advisor both feed a shared rule: they may rank or skip optional shortcuts, but they cannot declare safety, remove guards, or approve a build.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#315B43" stroke-width="1.6"/>
+    </marker>
+  </defs>
+
+  <rect width="900" height="430" fill="#FBF8F1"/>
+  <text x="24" y="34" font-family="system-ui, sans-serif" font-size="17" font-weight="700" fill="#2E342D">One word, two jobs, one boundary</text>
+
+  <rect x="34" y="70" width="382" height="216" rx="14" fill="#E8E2D5" stroke="#315B43" stroke-width="2"/>
+  <rect x="484" y="70" width="382" height="216" rx="14" fill="#F3EEE3" stroke="#B86648" stroke-width="2" stroke-dasharray="6 5"/>
+
+  <text x="225" y="102" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#315B43">Stage 7: guard-outcome advisor</text>
+  <text x="225" y="124" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">implemented, deterministic, tiny blast radius</text>
+
+  <text x="675" y="102" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#B86648">Stage 8: memory-risk advisor</text>
+  <text x="675" y="124" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#77776D">design only, triage, no build approval</text>
+
+  <g font-family="system-ui, sans-serif" font-size="11.5" fill="#2E342D">
+    <text x="58" y="156">input: hit/fall counters at source lines</text>
+    <text x="58" y="184">decision: skip an optional inline probe</text>
+    <text x="58" y="212">guard: 100+ samples, more than 95% falls</text>
+    <text x="58" y="240">fallback: canonical lr_index stays</text>
+    <text x="58" y="268">default: byte-identical IR</text>
+
+    <text x="508" y="156">input: IR features + normalized evidence</text>
+    <text x="508" y="184">decision: rank sites, choose next check</text>
+    <text x="508" y="212">model: small, offline, versioned</text>
+    <text x="508" y="240">language: “ranked for review”</text>
+    <text x="508" y="268">default: off, no report, no gating</text>
+  </g>
+
+  <line x1="225" y1="286" x2="225" y2="326" stroke="#315B43" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="675" y1="286" x2="675" y2="326" stroke="#B86648" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+
+  <rect x="130" y="330" width="640" height="66" rx="12" fill="#315B43"/>
+  <text x="450" y="358" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#FBF8F1">shared rule: no new correctness authority</text>
+  <text x="450" y="380" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#E8E2D5">never declare “safe”, suppress a finding, remove a guard, change IR, or approve a build</text>
+</svg>

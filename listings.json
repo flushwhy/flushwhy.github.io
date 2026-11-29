@@ -2,6 +2,10 @@
   {
     "listing": "/index.html",
     "items": [
+      "/posts/advisors-and-what-they-learned/index.html",
+      "/posts/stability-over-bragging-rights/index.html",
+      "/posts/dynamic-values-without-pragmas/index.html",
+      "/posts/draw-calls-and-memory-boundaries/index.html",
       "/posts/ml-phys-the-first-5000/index.html",
       "/posts/ml-physics-when-a-collision-isnt-an-impact/index.html",
       "/posts/next-steps-with-gamejolt-unreal/index.html",
@@ -20,6 +24,10 @@
   {
     "listing": "/posts.html",
     "items": [
+      "/posts/advisors-and-what-they-learned/index.html",
+      "/posts/stability-over-bragging-rights/index.html",
+      "/posts/dynamic-values-without-pragmas/index.html",
+      "/posts/draw-calls-and-memory-boundaries/index.html",
       "/posts/ml-phys-the-first-5000/index.html",
       "/posts/ml-physics-when-a-collision-isnt-an-impact/index.html",
       "/posts/next-steps-with-gamejolt-unreal/index.html",

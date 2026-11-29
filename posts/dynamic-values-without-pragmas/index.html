@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="dcterms.date" content="2026-11-26">
+<meta name="description" content="Seven stages of guarded fast paths for plain Lua: upvalues, side entries, global caches, string probes, emission claims, and an advisory profile.">
+
+<title>Making Dynamic Lua Values Fast Without Asking Programmers to Help – flushwhy</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.ico" rel="icon">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-2c398405b005f36b7efe1aa2d66761d0.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-da49bc9d0c2e1c56a47e12f9d4f27d3c.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+
+</head>
+
+<body class="nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">flushwhy</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../index.html"> 
+<span class="menu-text">home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../posts.html"> 
+<span class="menu-text">writing</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://flushwhy.github.io/labs/about"> 
+<span class="menu-text">about</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://flushwhy.github.io/labs"> 
+<span class="menu-text">→ labs</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/flushwhy"> <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="../../index.xml"> <i class="bi bi-rss" role="img" aria-label="RSS">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">on this page</h2>
+   
+  <ul>
+  <li><a href="#the-stage-map" id="toc-the-stage-map" class="nav-link active" data-scroll-target="#the-stage-map">The stage map</a></li>
+  <li><a href="#stage-1-one-guarded-arithmetic-helper" id="toc-stage-1-one-guarded-arithmetic-helper" class="nav-link" data-scroll-target="#stage-1-one-guarded-arithmetic-helper">Stage 1: one guarded arithmetic helper</a></li>
+  <li><a href="#stages-24-typed-state-without-typed-source" id="toc-stages-24-typed-state-without-typed-source" class="nav-link" data-scroll-target="#stages-24-typed-state-without-typed-source">Stages 2–4: typed state without typed source</a></li>
+  <li><a href="#stage-5-four-probes-become-one" id="toc-stage-5-four-probes-become-one" class="nav-link" data-scroll-target="#stage-5-four-probes-become-one">Stage 5: four probes become one</a></li>
+  <li><a href="#stage-6-stop-hiding-duplicate-symbols" id="toc-stage-6-stop-hiding-duplicate-symbols" class="nav-link" data-scroll-target="#stage-6-stop-hiding-duplicate-symbols">Stage 6: stop hiding duplicate symbols</a></li>
+  <li><a href="#evaluation-order-is-not-optional" id="toc-evaluation-order-is-not-optional" class="nav-link" data-scroll-target="#evaluation-order-is-not-optional">Evaluation order is not optional</a></li>
+  <li><a href="#stage-7-a-profile-that-may-only-remove-a-shortcut" id="toc-stage-7-a-profile-that-may-only-remove-a-shortcut" class="nav-link" data-scroll-target="#stage-7-a-profile-that-may-only-remove-a-shortcut">Stage 7: a profile that may only remove a shortcut</a></li>
+  <li><a href="#why-the-ml-part-stays-advisory" id="toc-why-the-ml-part-stays-advisory" class="nav-link" data-scroll-target="#why-the-ml-part-stays-advisory">Why the ML part stays advisory</a></li>
+  <li><a href="#rules-i-did-not-trade-away" id="toc-rules-i-did-not-trade-away" class="nav-link" data-scroll-target="#rules-i-did-not-trade-away">Rules I did not trade away</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Making Dynamic Lua Values Fast Without Asking Programmers to Help</h1>
+  <div class="quarto-categories">
+    <div class="quarto-category">devlog</div>
+    <div class="quarto-category">programming</div>
+    <div class="quarto-category">compilers</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    Seven stages of guarded fast paths for plain Lua: upvalues, side entries, global caches, string probes, emission claims, and an advisory profile.
+  </div>
+</div>
+
+
+<div class="quarto-title-meta">
+
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">November 26, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>I did not want a compiler-only dialect of Lua. No pragmas, no typed arrays, no <code>ffi</code>, no “write this differently so the compiler notices”. The whole point of <code>luacomp</code> is that ordinary Lua source should become a native program.</p>
+<p>That constraint makes optimization harder, but it also keeps the contract honest. Every fast path has to prove itself at runtime, and every miss has to land back in the canonical Lua semantics. Metatables, coercion, errors, multiple returns, varargs, and the difference between Lua 5.1 doubles and Lua 5.4 integers are not edge cases to me. They are the specification.</p>
+<blockquote class="blockquote">
+<p>Evaluate operands once and in source order. Set the error site once. Check <code>meta == NULL</code> before raw table access. On every miss, call the canonical runtime helper.</p>
+</blockquote>
+<p>Those four rules drove seven stages. Some produced clear wins. Some produced modest median changes and worse means. I am keeping those details in.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="stage-pipeline.svg" class="img-fluid figure-img"></p>
+<figcaption>Seven stages from generic arithmetic to advisory profiles</figcaption>
+</figure>
+</div>
+<hr>
+<section id="the-stage-map" class="level2">
+<h2 class="anchored" data-anchor-id="the-stage-map">The stage map</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Stage</th>
+<th>Change</th>
+<th>Measurement I kept</th>
+<th>Honest note</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>One guarded boxed-arithmetic helper</td>
+<td><code>dynamic_values</code> 15.3 → 13.3 ms</td>
+<td>LuaJIT was 7.5 ms; still ahead.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Numeric upvalues stay typed</td>
+<td>median 5.94 → 5.40 ms</td>
+<td>mean got worse, 6.10 → 6.87 ms.</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Typed side entries for escaped numeric calls</td>
+<td>median 8.16 → 6.55 ms</td>
+<td>Callbacks and stored functions stay generic.</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Typed/versioned global cache</td>
+<td>median 7.29 → 7.19 ms</td>
+<td>mean 10.78 → 10.98 ms; LLVM already folded many checks.</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>One shared string-field probe</td>
+<td><code>field_access</code> 20.53 → 19.42 ms</td>
+<td>An early version regressed to 26 ms.</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>Explicit <code>(fid, variant)</code> emission claims</td>
+<td>IR emit 183.88 → 180.69 ms</td>
+<td>Compiler-time win, not a runtime win.</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>Advisory profile for probe skips</td>
+<td><code>field_access</code> 19.7 → 18.3 ms</td>
+<td>Default IR stayed byte-identical.</td>
+</tr>
+</tbody>
+</table>
+<p>The test suite grew alongside this: 33, then 35, 37, 39, 41, 44, and 45 passing programs. Two known failures (<code>meta</code> and <code>typed</code>) stayed present throughout. I am not hiding them; they are part of the baseline.</p>
+<hr>
+</section>
+<section id="stage-1-one-guarded-arithmetic-helper" class="level2">
+<h2 class="anchored" data-anchor-id="stage-1-one-guarded-arithmetic-helper">Stage 1: one guarded arithmetic helper</h2>
+<p>The first useful generalization was to stop writing tiny guarded patterns for each syntactic shape. <code>sum = sum + t[i]</code>, a field comparison, and two boxed locals all want the same thing: check tags, use raw machine arithmetic when the tags are numeric, and fall back otherwise.</p>
+<p>A simplified sketch of the shape:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode llvm code-with-copy"><code class="sourceCode llvm"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">; Before: every operand is a boxed %V, even when both carry plain numbers.</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">%sumv</span>  = <span class="kw">call</span> ptr <span class="fu">@lr_index</span>(ptr <span class="fu">%t</span>, ptr <span class="fu">%key</span>)</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">call</span> <span class="dt">void</span> <span class="fu">@lr_add</span>(ptr <span class="fu">%result</span>, ptr <span class="fu">%sumv</span>, ptr <span class="fu">%valv</span>)</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">; After sketch: evaluate once, guard once, then use the raw payload.</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="fu">%tag</span>   = <span class="kw">load</span> <span class="dt">i64</span>, ptr <span class="fu">%slot</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="fu">%is_i</span>  = <span class="kw">icmp</span> <span class="kw">eq</span> <span class="dt">i64</span> <span class="fu">%tag</span>, <span class="dv">2</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="fu">%is_f</span>  = <span class="kw">icmp</span> <span class="kw">eq</span> <span class="dt">i64</span> <span class="fu">%tag</span>, <span class="dv">3</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="fu">%both</span>  = <span class="kw">and</span> <span class="dt">i1</span> <span class="fu">%left_numeric</span>, <span class="fu">%right_numeric</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="kw">br</span> <span class="dt">i1</span> <span class="fu">%both</span>, <span class="dt">label</span> <span class="fu">%fast</span>, <span class="dt">label</span> <span class="fu">%slow</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="fu">fast:</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">%payload_left</span>  = ...</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">%payload_right</span> = ...</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">%raw</span>           = <span class="kw">add</span> <span class="dt">i64</span> <span class="fu">%payload_left</span>, <span class="fu">%payload_right</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>  <span class="kw">br</span> <span class="dt">label</span> <span class="fu">%join</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="fu">slow:</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>  <span class="kw">call</span> <span class="dt">void</span> <span class="fu">@lr_add</span>(ptr <span class="fu">%result</span>, ptr <span class="fu">%left_slot</span>, ptr <span class="fu">%right_slot</span>)</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>  <span class="kw">br</span> <span class="dt">label</span> <span class="fu">%join</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>That is a sketch, not literal emitted IR, but the ordering is the important part. The operands have already been evaluated by the time the guard runs. The error site is set once, before the operation, so a fallback error points at the same Lua line no matter which path produced it.</p>
+<p>Lua 5.1 goes through the float path for arithmetic because it has no integer number model. Division and power use the float path in both dialects. No <code>fast-math</code>; reassociation would change observable Lua results.</p>
+<hr>
+</section>
+<section id="stages-24-typed-state-without-typed-source" class="level2">
+<h2 class="anchored" data-anchor-id="stages-24-typed-state-without-typed-source">Stages 2–4: typed state without typed source</h2>
+<p>Once the arithmetic helper existed, the next question was where typed facts could survive between operations.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Stage</th>
+<th>What stays typed</th>
+<th>What forces the generic path</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2</td>
+<td>Captured locals when every write is numeric</td>
+<td>Any write that can change the type</td>
+</tr>
+<tr class="even">
+<td>3</td>
+<td>Escaped numeric functions with scalar signatures</td>
+<td>Upvalues, callbacks, stored functions, coercion</td>
+</tr>
+<tr class="odd">
+<td>4</td>
+<td>Globals with one observed numeric write type</td>
+<td><code>_G</code>, <code>rawget</code>, <code>rawset</code>, metatables, tag miss</td>
+</tr>
+</tbody>
+</table>
+<p>For upvalues, inference follows assignments through captured refs. The shared box keeps a typed payload and generated code reads it with raw scalar ops. The box pointer is loaded once per function, not once per operation. Static functions whose parameters are captured keep the generic ABI, so a typed caller cannot bypass the shared box.</p>
+<p>For callable side entries, a second inference pass runs with escape widening disabled. A static call with numeric arguments can use a typed native side entry. A value call still goes through the closure body. This is a good example of the rule I keep repeating: the fast path is an alternate door, not a new definition of the language.</p>
+<p>The global cache guards on the live node tag, table version, and absence of a metatable. On a hit it hands a raw payload to guarded arithmetic. On a miss it uses the boxed path, so <code>_G</code>, <code>rawget</code>, <code>rawset</code>, coercion, and errors keep their ordinary behavior.</p>
+<p>The numbers were mixed. Stage 2 improved the median from 5.94 ms to 5.40 ms but the mean rose from 6.10 ms to 6.87 ms. Stage 4 improved the median from 7.29 ms to 7.19 ms and the mean rose from 10.78 ms to 10.98 ms. LLVM already folds many of the tag checks, so those stages are correctness and structure wins more than headline speed wins.</p>
+<hr>
+</section>
+<section id="stage-5-four-probes-become-one" class="level2">
+<h2 class="anchored" data-anchor-id="stage-5-four-probes-become-one">Stage 5: four probes become one</h2>
+<p>There were four hand-written string-key probes: constant reads, constant writes, sort side entries, and accumulator reads. Each one checked roughly the same thing. I replaced them with one <code>string_probe</code> helper.</p>
+<pre class="text"><code>object is a table?
+├── no  → lr_index / lr_setindex
+└── yes → metatable == NULL?
+    ├── no  → lr_index / lr_setindex
+    └── yes → hash size &gt; 0?
+        ├── no  → fallback
+        └── yes → node tag is string AND key pointer matches?
+            ├── yes → raw payload load/store
+            └── no  → lr_index / lr_setindex</code></pre>
+<p>The C runtime had separate <code>lr_getfield</code> and <code>lr_setfield</code> helpers that duplicated <code>lr_index</code> and <code>lr_setindex</code>. They are gone. The canonical helpers now use <code>table_findstr</code> directly, so equal-content keys with a different <code>LStr</code> object still take a fast content comparison.</p>
+<p>That detail mattered. An early version sent dynamic string keys to a generic <code>lr_index</code> without the specialized string probe and regressed <code>field_access</code> to 26 ms. Adding <code>table_findstr</code> to the canonical helper removed the regression. I nearly shipped a “simplification” that made the common case worse.</p>
+<p>The game benchmark stayed flat: idle 2,718 → 2,715 ms, demo 3,794 → 3,787 ms over nine runs. That was expected. The game mostly uses constant field keys that already took the inline path.</p>
+<hr>
+</section>
+<section id="stage-6-stop-hiding-duplicate-symbols" class="level2">
+<h2 class="anchored" data-anchor-id="stage-6-stop-hiding-duplicate-symbols">Stage 6: stop hiding duplicate symbols</h2>
+<p>The old compiler had a text-level <code>dedupe_functions</code> pass. If two code paths emitted the same LLVM symbol, it quietly dropped one definition. That works until the two definitions are actually different functions or different ABI variants.</p>
+<p>Now emission claims each <code>(fid, variant)</code>:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Variant</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Generic</code></td>
+<td>Ordinary closure body</td>
+</tr>
+<tr class="even">
+<td><code>Typed</code></td>
+<td>Raw native call for inferred numeric arguments</td>
+</tr>
+<tr class="odd">
+<td><code>TypedSide</code></td>
+<td>Typed side entry for an escaped numeric function</td>
+</tr>
+<tr class="even">
+<td><code>FastCompare</code></td>
+<td>Recognized relational comparator shape</td>
+</tr>
+</tbody>
+</table>
+<p>A repeated AST function from a guarded loop is skipped. Two different bodies or variants claiming one symbol now fail early in the compiler instead of becoming a confusing clang error later.</p>
+<p>The emitted IR was byte-identical except for four removed blank lines where textual dedupe used to leave a gap. Those blank lines changed the executable cache digest but not machine code. <code>aststress emit-ir</code> moved from 183.88 ms to 180.69 ms in a 21-run interleaved comparison. Small, but real, and it made the backend easier to trust.</p>
+<hr>
+</section>
+<section id="evaluation-order-is-not-optional" class="level2">
+<h2 class="anchored" data-anchor-id="evaluation-order-is-not-optional">Evaluation order is not optional</h2>
+<p>This is the part I would refuse to trade away. In Lua, a call evaluates the prefix before the arguments. For <code>api.add(replace(), 7)</code>, the field <code>api.add</code> is read before <code>replace()</code> runs. If <code>replace()</code> assigns a new function to <code>api.add</code>, the original call still uses the function that was read first.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="eval-order.svg" class="img-fluid figure-img"></p>
+<figcaption>The callee is read before arguments are evaluated</figcaption>
+</figure>
+</div>
+<p>The regression test is deliberately blunt:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode lua code-with-copy"><code class="sourceCode lua"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">local</span> <span class="kw">function</span> replace<span class="op">()</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="va">api</span><span class="op">.</span><span class="va">add</span> <span class="op">=</span> <span class="kw">function</span><span class="op">(</span><span class="va">a</span><span class="op">,</span> <span class="va">b</span><span class="op">)</span> <span class="cf">return</span> <span class="op">-</span><span class="va">a</span><span class="op">,</span> <span class="op">-</span><span class="va">b</span> <span class="kw">end</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> <span class="dv">10</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="kw">end</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="fu">print</span><span class="op">(</span><span class="st">"order"</span><span class="op">,</span> <span class="va">api</span><span class="op">.</span>add<span class="op">(</span>replace<span class="op">(),</span> <span class="dv">7</span><span class="op">))</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The log must show the old function receiving <code>10</code> and <code>7</code>. If it showed <code>-10</code> and <code>-7</code>, the optimization would be faster and wrong.</p>
+<p>The same test also covers string coercion, dynamic equal-content keys, <code>__index</code>, <code>__call</code>, multi-return spread, varargs, two returns, and return context. A fast path is only as good as the cases it refuses to touch.</p>
+<p>For guarded arithmetic the rule is similar: evaluate both operands once in source order, then set <code>lr_site</code> once for the fallible operation. For field calls, read the callee through the metatable-safe probe before filling the argument array.</p>
+<hr>
+</section>
+<section id="stage-7-a-profile-that-may-only-remove-a-shortcut" class="level2">
+<h2 class="anchored" data-anchor-id="stage-7-a-profile-that-may-only-remove-a-shortcut">Stage 7: a profile that may only remove a shortcut</h2>
+<p>By Stage 7 I had a lot of guarded choices, and one of them was clearly wasteful in some programs. Baked tables rebuild string keys with <code>str_new</code>, so a compile-time constant key has a different <code>LStr</code> pointer and every inline pointer-identity probe falls back. The fallback is correct, but the probe is dead weight.</p>
+<p>So I added an opt-in guard-outcome profiler:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="advisor-loop.svg" class="img-fluid figure-img"></p>
+<figcaption>The guarded-path advisor loop</figcaption>
+</figure>
+</div>
+<ul>
+<li><code>LUACOMP_PROFILE=&lt;path&gt;</code> builds a training binary that counts hit/fall outcomes and dumps a versioned, digested profile at exit.</li>
+<li><code>LUACOMP_ADVISOR=1/auto</code> reads that profile and skips the inline probe only at a site with at least 100 samples and more than 95% fallbacks.</li>
+<li><code>LUACOMP_ADVISOR=conservative</code> skips the probe without a profile, for tests and bisecting.</li>
+<li>Normal builds emit no counters and keep today’s exact IR.</li>
+</ul>
+<p>Profile ids are source lines, which are deterministic for a given source and do not shift when advisor decisions change emission. The digest covers the compiler version, dialect, LÖVE mode, and all source texts. Stale, truncated, unknown-version, missing, or malformed profiles warn and fall back to default emission.</p>
+<p>On <code>field_access</code>, the advisor skipped those always-falling probes and the interleaved median moved from 19.7 ms to 18.3 ms over 11 runs per compiler. The canonical <code>lr_index</code> still did content comparison, so output stayed the same. The game benchmark told a quieter story: an early pass showed idle -0.3% and demo +1.6%, then a repeat showed +0.6% and +0.2%. Default IR was unchanged, so that was noise.</p>
+<hr>
+</section>
+<section id="why-the-ml-part-stays-advisory" class="level2">
+<h2 class="anchored" data-anchor-id="why-the-ml-part-stays-advisory">Why the ML part stays advisory</h2>
+<p>It would be easy to let a model decide which guards are “probably fine”. I do not want that compiler.</p>
+<p>The Stage 7 thresholds are fixed, not learned weights shipped in the binary. Even there, the advisor only ranks an existing guarded choice. It does not remove a guard, narrow a <code>Value</code>, change a layout, touch baked bytes, alter an ABI, promote <code>TAny</code>, or approve a build.</p>
+<p>The deterministic helper remains the correctness authority. If the profile says a probe almost never hits, the compiler skips the optional shortcut and uses the same canonical helper that already handles every Lua case. If the profile is stale, the compiler ignores it.</p>
+<p>That boundary also shapes the Stage 8 memory-risk idea I have written down but not implemented:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>The advisor may</th>
+<th>The advisor may not</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>rank allocation sites for review</td>
+<td>declare a program safe</td>
+</tr>
+<tr class="even">
+<td>choose which deterministic check to run next</td>
+<td>suppress a sanitizer finding</td>
+</tr>
+<tr class="odd">
+<td>fail closed on stale evidence</td>
+<td>remove a guard</td>
+</tr>
+<tr class="even">
+<td>report “needs follow-up”</td>
+<td>change emitted IR</td>
+</tr>
+</tbody>
+</table>
+<p>I gave that boundary its own post in <a href="../advisors-and-what-they-learned/">What the Advisors Are Actually Doing</a>.</p>
+<p>A longer-term model could predict whether a value needs 64 bits or whether a struct could be reordered for less padding. It still would not be the correctness authority. Lua 5.4 integer overflow, Lua 5.1 double-only numbers, bitwise operations, large table indexes, hashes, and pointers must not be narrowed because a classifier feels confident.</p>
+<hr>
+</section>
+<section id="rules-i-did-not-trade-away" class="level2">
+<h2 class="anchored" data-anchor-id="rules-i-did-not-trade-away">Rules I did not trade away</h2>
+<p>Across all seven stages the rules stayed the same:</p>
+<ol type="1">
+<li>Evaluate operands once, in Lua source order.</li>
+<li>Set <code>lr_site</code> exactly once per fallible operation.</li>
+<li>Check <code>meta == NULL</code> before any raw table access.</li>
+<li>On every miss, call the canonical runtime helper.</li>
+<li>Build and run the full suite before calling a stage done.</li>
+<li>Keep default IR unchanged unless the change earns it.</li>
+</ol>
+<p>The wins I trust most are the ones where the fallback is easy to point at. The wins I distrust are the ones that only appear in a game benchmark with rendering in the way. For that side of the story, including why I separate speed from stability, see <a href="../stability-over-bragging-rights/">Stability Over Bragging Rights</a>.</p>
+<p>I still have work to do on equal-content string keys, baked-table pointers, and the callback ABI. But I now have a compiler that can improve plain Lua without asking the programmer to write compiler-shaped Lua. That constraint was worth keeping.</p>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/flushwhy\.github\.io");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p><a href="https://flushwhy.github.io/labs">FlushLabs ↗</a></p>
+</div>   
+    <div class="nav-footer-center">
+<p>© 2026 Ryan Flush</p>
+</div>
+    <div class="nav-footer-right">
+<p>Published with <a href="https://quarto.org">Quarto</a></p>
+</div>
+  </div>
+</footer>
+
+
+
+
+</body></html>
