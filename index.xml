@@ -10,254 +10,399 @@
 <atom:link href="https://flushwhy.github.io/index.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on systems engineering, game technology, developer tools, applied machine learning, and the work behind building software.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Thu, 26 Nov 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 17 Dec 2026 00:00:00 GMT</lastBuildDate>
 <item>
-  <title>What the Advisors Are Actually Doing</title>
-  <link>https://flushwhy.github.io/posts/advisors-and-what-they-learned/</link>
+  <title>Why LuaComp Plugins Are Linked, Not Loaded</title>
+  <link>https://flushwhy.github.io/posts/luacomp-native-plugins-and-lsp/</link>
   <description><![CDATA[ 
 
 
 
 
-<p>I keep using the word <em>advisor</em>, so it deserves its own note. I do not have a model that decides Lua is safe. I do not have a compiler that approves itself. What I have is one small deterministic advisor that shipped, and one memory-risk advisor that exists only as a design document.</p>
-<p>That distinction is the whole point.</p>
-<p>An advisor can make a narrow choice between paths that are already correct. It cannot invent a new correctness rule, delete a guard because a score looked good, or tell a CI job that a memory finding is fine. The deterministic runtime and the sanitizer/leak tools still own those answers.</p>
+<p>LuaComp compiles Lua into a native executable. That makes the plugin question interesting: if Lua code needs a native library, what is the cleanest way to make that library part of the program?</p>
+<p>There are two very different answers.</p>
+<p>One is the classic plugin route: ship a <code>.dll</code>, <code>.so</code>, or <code>.a</code>, discover it at runtime, load it, find exported C symbols, and call into them.</p>
+<p>The other is the compiler route: hand the plugin source to <code>luacomp build</code>, compile it with the runtime headers, link it into the executable, and let the plugin publish a normal Lua table at startup.</p>
+<p>I chose the second one.</p>
 <blockquote class="blockquote">
-<p>An advisor chooses among legal paths. It is not the authority on whether the path is legal.</p>
+<p><strong>Short version:</strong> a LuaComp plugin is not a runtime-loaded module. It is build-time native code with a small startup hook. The Lua API is whatever the plugin registers into Lua, not whatever symbols happen to be exported from a binary.</p>
 </blockquote>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/advisor-family.svg" class="img-fluid figure-img"></p>
-<figcaption>One family, two very different jobs</figcaption>
-</figure>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
 </div>
-<hr>
-<section id="two-advisors-not-one" class="level2">
-<h2 class="anchored" data-anchor-id="two-advisors-not-one">Two advisors, not one</h2>
-<p>It is easy to collapse these into “the AI part of the compiler”. That would be wrong, and it would make the shipped code sound more magical than it is.</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
-<thead>
-<tr class="header">
-<th></th>
-<th>Stage 7 guard-outcome advisor</th>
-<th>Stage 8 memory-risk advisor</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Status</td>
-<td>implemented and tested</td>
-<td>design only</td>
-</tr>
-<tr class="even">
-<td>Input</td>
-<td>hit/fall counters from real runs</td>
-<td>emitted IR features plus normalized deterministic evidence</td>
-</tr>
-<tr class="odd">
-<td>Decision</td>
-<td>skip an optional inline string probe</td>
-<td>rank sites and choose the next check</td>
-</tr>
-<tr class="even">
-<td>Learning</td>
-<td>none at runtime; fixed thresholds</td>
-<td>possible small offline model, not implemented</td>
-</tr>
-<tr class="odd">
-<td>Authority</td>
-<td>none over semantics</td>
-<td>none over semantics</td>
-</tr>
-<tr class="even">
-<td>Default IR</td>
-<td>unchanged</td>
-<td>unchanged when off</td>
-</tr>
-</tbody>
-</table>
-<p>Calling both of them advisors is intentional. Calling both of them machine learning would not be.</p>
-<p>The Stage 7 advisor is a fixed rule over measured guard outcomes. The Stage 8 idea might use a small model later, but only as a triage queue. Neither one is allowed to say “safe”.</p>
-<hr>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>The editor part follows from the same idea
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>For VS Code completion and Lua Language Server support, I would not scan <code>.dll</code>/<code>.so</code>/<code>.a</code> exports. Exported C symbols do not contain the Lua name, argument types, return types, or table structure. A small Lua definition sidecar is a better contract.</p>
+</div>
+</div>
+<section id="the-build-time-shape" class="level2">
+<h2 class="anchored" data-anchor-id="the-build-time-shape">The build-time shape</h2>
+<p>The current plugin path is deliberately simple:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><span class="ex" style="color: null;
+background-color: null;
+font-style: inherit;">luacomp</span> build game.lua <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">--plugin</span> audio_glue.c <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">--plugin</span> steamaudio.lib <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">-o</span> game</span></code></pre></div></div>
+<p>A <code>.c</code> plugin is compiled against the extracted runtime headers. Other files are treated as link inputs. The final executable contains the runtime, the generated program, and the plugin objects/libraries.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+
+<pre class="mermaid mermaid-js">flowchart LR
+    A["Lua source"] --&gt; B["Parser + resolver + inference"]
+    B --&gt; C["LLVM IR"]
+    C --&gt; D["clang + lld"]
+
+    P["plugin.c"] --&gt; Q["compile with lr.h / lr_plugin.h"]
+    Q --&gt; D
+    L[".a / .lib / .o / .dll / .so"] --&gt; D
+
+    D --&gt; E["single native executable"]
+    E --&gt; F["user Lua runs"]
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>This is not a plugin <em>loader</em>. It is a plugin <em>hook</em>.</p>
+<p>The executable is fixed when it is built. There is no plugin search path, no <code>LoadLibrary</code>, no <code>dlopen</code>, no runtime symbol lookup, and no “drop a DLL next to the game to add a feature” behavior.</p>
+<p>That sounds less flexible. It is also much easier to reason about.</p>
 </section>
-<section id="advisor-1-the-profiler-that-only-deletes-a-shortcut" class="level2">
-<h2 class="anchored" data-anchor-id="advisor-1-the-profiler-that-only-deletes-a-shortcut">Advisor 1: the profiler that only deletes a shortcut</h2>
-<p>By Stage 7, one guarded choice had started to look silly. The shared inline string-field probe reads an object field once, then tries a cheap pointer identity check on a string key. If the pointer matches, it uses a native shortcut. If it does not, it calls the canonical <code>lr_index</code>, which handles metatables, equal-content strings, coercion, and errors.</p>
-<p>That is a good shape when the pointer matches. It is dead weight when it never matches.</p>
-<p>Baked tables rebuild string keys with <code>str_new</code>. A key that was a compile-time constant in source therefore has a different <code>LStr</code> pointer from the runtime key. The probe was correct, but every inline probe in those tables fell back. I could have guessed that. Instead I made the compiler measure it.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/profile-pipeline.svg" class="img-fluid figure-img"></p>
-<figcaption>Guard outcomes become a versioned profile, not a vague hunch</figcaption>
-</figure>
-</div>
-<section id="what-the-training-build-emits" class="level3">
-<h3 class="anchored" data-anchor-id="what-the-training-build-emits">What the training build emits</h3>
-<p><code>LUACOMP_PROFILE=&lt;path&gt;</code> builds a training binary. That binary calls <code>lr_profile_init</code> once at entry and <code>lr_profile_event(id, hit|fall)</code> at every inline string probe. At exit it dumps a small, sorted text file:</p>
-<pre class="text"><code>luacomp-profile-v1
-&lt;source-digest&gt;
-142   0   418
-287   5   611</code></pre>
-<p>The rows are <code>id hits falls</code>. Ids are source lines, not pointers or hash-table order. That is boring on purpose: the id does not move when an advisor decision changes emission. The digest covers the compiler version, Lua dialect, LÖVE mode, and all source texts.</p>
-<p>Generalized usage:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><span class="co" style="color: #5E5E5E;
+<section id="what-a-plugin-actually-exports-to-lua" class="level2">
+<h2 class="anchored" data-anchor-id="what-a-plugin-actually-exports-to-lua">What a plugin actually exports to Lua</h2>
+<p>The C side does not export a function directly as a Lua global. It registers native functions into a Lua table, then publishes that table.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><span class="pp" style="color: #AD0000;
 background-color: null;
-font-style: inherit;"># collect guard outcomes</span></span>
-<span id="cb2-2"><span class="va" style="color: #111111;
+font-style: inherit;">#include </span><span class="im" style="color: #00769E;
 background-color: null;
-font-style: inherit;">LUACOMP_PROFILE</span><span class="op" style="color: #5E5E5E;
+font-style: inherit;">"lr.h"</span></span>
+<span id="cb2-2"><span class="pp" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">=</span>guard-profile.txt <span class="ex" style="color: null;
+font-style: inherit;">#include </span><span class="im" style="color: #00769E;
 background-color: null;
-font-style: inherit;">luacomp</span> build game.lua</span>
+font-style: inherit;">"lr_plugin.h"</span></span>
 <span id="cb2-3"></span>
-<span id="cb2-4"><span class="co" style="color: #5E5E5E;
+<span id="cb2-4"><span class="dt" style="color: #AD0000;
 background-color: null;
-font-style: inherit;"># consume them</span></span>
-<span id="cb2-5"><span class="va" style="color: #111111;
+font-style: inherit;">static</span> <span class="dt" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">LUACOMP_ADVISOR</span><span class="op" style="color: #5E5E5E;
+font-style: inherit;">int64_t</span> counter<span class="op" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">=</span>auto <span class="ex" style="color: null;
+font-style: inherit;">;</span></span>
+<span id="cb2-5"></span>
+<span id="cb2-6">NATIVE<span class="op" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">luacomp</span> build game.lua</span></code></pre></div></div>
-<p><code>LUACOMP_ADVISOR=conservative</code> skips the optional probe without a profile. It is useful for correctness checks and bisecting. A normal build emits no counters at all.</p>
-</section>
-<section id="the-decision-is-deliberately-dumb" class="level3">
-<h3 class="anchored" data-anchor-id="the-decision-is-deliberately-dumb">The decision is deliberately dumb</h3>
-<p>The actual rule is a handful of lines:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode ocaml code-with-copy"><code class="sourceCode ocaml"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+font-style: inherit;">(</span>p_add<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb2-7">  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">int64_t</span> x <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> lr_checkint<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>a<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> n<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"add"</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">);</span></span>
+<span id="cb2-8">  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">int64_t</span> y <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> lr_checkint<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>a<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> n<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"add"</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">);</span></span>
+<span id="cb2-9">  <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
-font-style: inherit;">let</span> should_skip_entry entry =</span>
-<span id="cb3-2">  <span class="kw" style="color: #003B4F;
+font-style: inherit;">return</span> ret1<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>NUMI<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>x <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> y<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">));</span></span>
+<span id="cb2-10"><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span>
+<span id="cb2-11"></span>
+<span id="cb2-12">NATIVE<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>p_bump<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb2-13">  counter<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">++;</span></span>
+<span id="cb2-14">  <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
-font-style: inherit;">let</span> total = entry.hits + entry.falls <span class="kw" style="color: #003B4F;
+font-style: inherit;">return</span> ret1<span class="op" style="color: #5E5E5E;
 background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span></span>
-<span id="cb3-3">  entry.falls &gt;= <span class="dv" style="color: #AD0000;
+font-style: inherit;">(</span>NUMI<span class="op" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">100</span> &amp;&amp; entry.falls * <span class="dv" style="color: #AD0000;
+font-style: inherit;">(</span>counter<span class="op" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">20</span> &gt; total * <span class="dv" style="color: #AD0000;
+font-style: inherit;">));</span></span>
+<span id="cb2-15"><span class="op" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">19</span></span></code></pre></div></div>
-<p>In plain words: skip only when there are at least 100 samples and more than 95% of them fall back. There are no learned weights in the shipped compiler. No model is embedded in <code>build</code> or <code>emit-ir</code>. A high fallback count does not prove a fast path is wrong; it only proves that this optional shortcut is not paying for itself at that site.</p>
-<p>The most important word there is <em>optional</em>. Skipping the inline probe does not remove a guard. The canonical <code>lr_index</code> still runs and still owns all Lua semantics.</p>
+font-style: inherit;">}</span></span>
+<span id="cb2-16"></span>
+<span id="cb2-17"><span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">static</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">void</span> plug_open<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">void</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb2-18">  Table <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span>t <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> table_new<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">);</span></span>
+<span id="cb2-19">  lib_register<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>t<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"add"</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> p_add<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">);</span></span>
+<span id="cb2-20">  lib_register<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>t<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bump"</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> p_bump<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">);</span></span>
+<span id="cb2-21"></span>
+<span id="cb2-22">  Value v <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> tab_v<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>t<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">);</span></span>
+<span id="cb2-23">  table_setstr<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>lr_G<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> str_cstr<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"testplug"</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">),</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&amp;</span>v<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">);</span></span>
+<span id="cb2-24"><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span>
+<span id="cb2-25"></span>
+<span id="cb2-26">LR_PLUGIN<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span>plug_open<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span></span></code></pre></div></div>
+<p>Then Lua sees a normal global table:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode lua code-with-copy"><code class="sourceCode lua"><span id="cb3-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">print</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">testplug</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>add<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">))</span>  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-- 5</span></span>
+<span id="cb3-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">print</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">testplug</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>bump<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">())</span>     <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-- 1</span></span>
+<span id="cb3-3"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">print</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">testplug</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>bump<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">())</span>     <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-- 2</span></span></code></pre></div></div>
+<p>The important detail is the split:</p>
 <table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
 <thead>
 <tr class="header">
-<th>Mode</th>
-<th>Emitted behavior</th>
+<th style="text-align: left;">Layer</th>
+<th style="text-align: left;">What it knows</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>default</td>
-<td>inline probe kept, no counters</td>
+<td style="text-align: left;">OS linker</td>
+<td style="text-align: left;">C symbols and object files</td>
 </tr>
 <tr class="even">
-<td>training</td>
-<td>counters emitted, decision not applied</td>
+<td style="text-align: left;"><code>LR_PLUGIN</code></td>
+<td style="text-align: left;">a startup callback</td>
 </tr>
 <tr class="odd">
-<td><code>auto</code> with valid profile</td>
-<td>selected probes skipped, canonical helper kept</td>
+<td style="text-align: left;"><code>lib_register</code></td>
+<td style="text-align: left;">a Lua-visible name and a native callback</td>
 </tr>
 <tr class="even">
-<td><code>auto</code> with stale/malformed profile</td>
-<td>warning, default emission</td>
+<td style="text-align: left;">Lua runtime</td>
+<td style="text-align: left;">tables, values, calls, metatables</td>
 </tr>
 <tr class="odd">
-<td><code>conservative</code></td>
-<td>all optional probes skipped without needing a profile</td>
+<td style="text-align: left;">Editor/LSP</td>
+<td style="text-align: left;">only what I tell it through definitions</td>
 </tr>
 </tbody>
 </table>
-<p>Stale, truncated, unknown-version, missing, or malformed profiles warn and fall back to today’s exact emission. If the evidence is not trustworthy, the compiler does not get clever.</p>
-</section>
-<section id="what-it-bought" class="level3">
-<h3 class="anchored" data-anchor-id="what-it-bought">What it bought</h3>
-<p>The checks mattered more than the speed number:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Gate</th>
-<th>Result</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Default IR</td>
-<td>byte-identical to the previous stage</td>
-</tr>
-<tr class="even">
-<td>Full suite</td>
-<td>45 passed, 2 known failures, in default and conservative modes</td>
-</tr>
-<tr class="odd">
-<td><code>tests/advisor.ps1</code></td>
-<td>all forced-decision checks passed</td>
-</tr>
-<tr class="even">
-<td><code>field_access</code>, 11 interleaved runs each</td>
-<td>19.7 ms to 18.3 ms median</td>
-</tr>
-<tr class="odd">
-<td>Game benchmark</td>
-<td>early -0.3%/+1.6%, repeat +0.6%/+0.2%; called noise</td>
-</tr>
-<tr class="even">
-<td>ASan and ASan+UBSan</td>
-<td>6 passed / 0 failed</td>
-</tr>
-</tbody>
-</table>
-<p>The <code>field_access</code> win was believable because the profile explained it. The game result was not a win, and I said so. Default IR was unchanged, so a sub-percent move there was not a compiler victory. It was the same lesson the stability harness kept teaching me: a number without a distribution is a story, not evidence.</p>
-<hr>
-</section>
-</section>
-<section id="what-stage-7-actually-taught-me" class="level2">
-<h2 class="anchored" data-anchor-id="what-stage-7-actually-taught-me">What Stage 7 actually taught me</h2>
-<p>The useful learning was not “profiles make code faster”. It was more specific.</p>
-<ol type="1">
-<li><strong>A guard has a hit rate.</strong> A cheap check is not cheap if it misses every time. That sounds obvious, but it only became actionable once I counted outcomes at the exact source site.</li>
-<li><strong>A boring id is a feature.</strong> Source lines survived advisor decisions. Pointer-based ids would have made profiles fragile and hard to diff.</li>
-<li><strong>A digest is part of correctness.</strong> Compiler version, dialect, LÖVE mode, and sources have to match. Otherwise an old profile can quietly describe a different program.</li>
-<li><strong>An advisor can be deterministic.</strong> Fixed thresholds earned their place by being explainable and testable. I did not need a model to skip a probe that fell back 999 times out of 1000.</li>
-<li><strong>Output parity is the gate.</strong> The skipped shortcut still lands in the same canonical helper. Correctness tests compare behavior, not vibes.</li>
-</ol>
-<p>If any one of those had been missing, I would not have kept the advisor.</p>
-<hr>
-</section>
-<section id="advisor-2-memory-risk-ranking-still-on-paper" class="level2">
-<h2 class="anchored" data-anchor-id="advisor-2-memory-risk-ranking-still-on-paper">Advisor 2: memory-risk ranking, still on paper</h2>
-<p>The second advisor exists because profiling and safety are both big parts of this project. I want to find likely memory trouble early, but I do not want a model deciding that a program is clean.</p>
-<p>Windows makes that boundary especially clear. LeakSanitizer is not supported in this toolchain. The Windows harness uses forced-GC checkpoints and private bytes, with a lower-envelope condition because heaps commit and decommit during normal churn. Linux can use LSan and Valgrind. Those are different kinds of evidence, and neither is a mathematical proof of zero leaks.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/evidence-ladder.svg" class="img-fluid figure-img"></p>
-<figcaption>Evidence has to climb a ladder before it can even be ranked</figcaption>
-</figure>
+<p>The OS export table and the Lua API are not the same thing.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+
+<pre class="mermaid mermaid-js">flowchart TD
+    A["p_add C function"] --&gt; B["lib_register t.add p_add"]
+    B --&gt; C["Lua table field: testplug.add"]
+    C --&gt; D["Lua call: testplug.add(2, 3)"]
+
+    E["exported symbol: p_add"] -.-&gt; F["linker / dynamic loader view"]
+    F -.-&gt;|"not the Lua API"| D
+</pre>
 </div>
-<section id="what-the-advisor-would-look-at" class="level3">
-<h3 class="anchored" data-anchor-id="what-the-advisor-would-look-at">What the advisor would look at</h3>
-<p>The smallest version extracts features offline from emitted LLVM IR text and joins them with normalized sanitizer and leak summaries. No new LLVM pass, no runtime instrumentation, and no change to generated code.</p>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>That dotted line is the trap. A binary export viewer can show <code>p_add</code>. It cannot show that Lua calls it as <code>testplug.add</code>, or that it takes two integers and returns one.</p>
+</section>
+<section id="startup-order-is-boring-on-purpose" class="level2">
+<h2 class="anchored" data-anchor-id="startup-order-is-boring-on-purpose">Startup order is boring on purpose</h2>
+<p>At program start, LuaComp initializes the runtime, opens its standard libraries, then calls each plugin’s <code>open</code> function before the user’s Lua chunk runs.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+
+<pre class="mermaid mermaid-js">sequenceDiagram
+    participant EXE as executable
+    participant RT as LuaComp runtime
+    participant PL as plugins
+    participant LU as user Lua
+
+    EXE-&gt;&gt;RT: gc_init / lr_init
+    EXE-&gt;&gt;RT: open base, string, table, math, os/io, coroutine
+    EXE-&gt;&gt;PL: LR_PLUGIN open callbacks
+    PL-&gt;&gt;RT: create tables, lib_register, publish globals
+    EXE-&gt;&gt;LU: run main Lua chunk
+    LU-&gt;&gt;PL: testplug.add(...) through registered callback
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>This ordering is the whole integration contract. No reflection, no registry scanning at runtime, no lazy symbol binding.</p>
+<p>If the plugin API is broken, the failure is visible early.</p>
+</section>
+<section id="why-not-runtime-.dll-.so-loading" class="level2">
+<h2 class="anchored" data-anchor-id="why-not-runtime-.dll-.so-loading">Why not runtime <code>.dll</code> / <code>.so</code> loading?</h2>
+<p>Runtime loading is not free. It changes the shape of the program.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -266,135 +411,371 @@ font-style: inherit;">19</span></span></code></pre></div></div>
 </colgroup>
 <thead>
 <tr class="header">
-<th>Feature family</th>
-<th>Examples</th>
-<th>Why it is interesting</th>
+<th style="text-align: left;">Concern</th>
+<th style="text-align: left;">Build-time linked plugin</th>
+<th style="text-align: left;">Runtime-loaded plugin</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>Allocation</td>
-<td><code>lr_box_new</code>, <code>lr_closure_new</code>, <code>lr_table_new</code></td>
-<td>where lifetime pressure starts</td>
+<td style="text-align: left;">Failure timing</td>
+<td style="text-align: left;">build or startup</td>
+<td style="text-align: left;">potentially deep into runtime</td>
 </tr>
 <tr class="even">
-<td>Mutation</td>
-<td><code>lr_table_seti</code>, <code>lr_table_rawset</code>, <code>lr_setindex</code></td>
-<td>retention through tables</td>
+<td style="text-align: left;">ABI drift</td>
+<td style="text-align: left;">caught by compiler/linker</td>
+<td style="text-align: left;">can fail at load/call time</td>
 </tr>
 <tr class="odd">
-<td>Results and varargs</td>
-<td><code>lr_ret_array</code>, <code>lr_ret_spread</code>, <code>lr_call_ext</code>, <code>lr_va_get</code></td>
-<td>temporary arrays with less obvious owners</td>
+<td style="text-align: left;">Deployment</td>
+<td style="text-align: left;">one executable (or explicit link inputs)</td>
+<td style="text-align: left;">plugin files must travel with app</td>
 </tr>
 <tr class="even">
-<td>Error sites</td>
-<td><code>store ptr @sN, ptr @lr_site</code> inside loops</td>
-<td>error paths can hide skipped cleanup</td>
+<td style="text-align: left;">Symbol discovery</td>
+<td style="text-align: left;">not needed</td>
+<td style="text-align: left;">loader/platform-specific</td>
 </tr>
 <tr class="odd">
-<td>Global retention</td>
-<td><code>lr_getglobal_c</code>, <code>lr_setglobal_c</code>, module registration</td>
-<td>objects live past the local scope</td>
+<td style="text-align: left;">API discovery</td>
+<td style="text-align: left;">explicit Lua registration</td>
+<td style="text-align: left;">exported symbols don’t describe Lua API</td>
 </tr>
 <tr class="even">
-<td>Coroutines</td>
-<td>create/resume/yield plus allocation in loops</td>
-<td>lifetime crosses a suspend boundary</td>
+<td style="text-align: left;">Debugging</td>
+<td style="text-align: left;">ordinary native symbols</td>
+<td style="text-align: left;">loader paths, visibility, load order</td>
 </tr>
 <tr class="odd">
-<td>Deterministic evidence</td>
-<td>normalized ASan/LSan/Valgrind/growth results</td>
-<td>labels, not guesses</td>
+<td style="text-align: left;">Reproducibility</td>
+<td style="text-align: left;">build inputs are hashed</td>
+<td style="text-align: left;">runtime environment changes behavior</td>
 </tr>
 </tbody>
 </table>
-<p>Ground truth would come only from sanitizer findings, LSan/Valgrind findings, and growth-check failures. Training splits would happen by whole workload, not by individual site. Otherwise the same program leaks into both training and test sets and the model learns the workload instead of the risk.</p>
-</section>
-<section id="the-model-shape-i-would-try-first" class="level3">
-<h3 class="anchored" data-anchor-id="the-model-shape-i-would-try-first">The model shape I would try first</h3>
-<p>Start small:</p>
-<ol type="1">
-<li>regularized logistic regression;</li>
-<li>a small gradient-boosted tree model only if labels justify it;</li>
-<li>a versioned artifact with schema, feature digest, compiler/runtime digests, and calibration data.</li>
-</ol>
-<p>The artifact has to be small enough to inspect and old enough to expire. A model/schema/digest mismatch is not a warning to ignore. It is a failure to use.</p>
-</section>
-<section id="the-interface-would-be-opt-in" class="level3">
-<h3 class="anchored" data-anchor-id="the-interface-would-be-opt-in">The interface would be opt-in</h3>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Mode</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><code>off</code></td>
-<td>default; no report, no behavior change</td>
-</tr>
-<tr class="even">
-<td><code>rank</code></td>
-<td>write a JSON report; never gate CI</td>
-</tr>
-<tr class="odd">
-<td><code>strict</code></td>
-<td>run extra deterministic checks and fail on missing/stale evidence</td>
-</tr>
-</tbody>
-</table>
-<p><code>strict</code> does not mean “the model approves this build”. It means “ask the deterministic tools more questions, and fail closed if their evidence is not there”. Any finding still fails regardless of score.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/memory-decision-boundary.svg" class="img-fluid figure-img"></p>
-<figcaption>A score changes order, not truth</figcaption>
-</figure>
+<p>For a compiler that produces a standalone program, this is a good trade. The executable is the artifact. If a plugin is part of the program, compile it into the program.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
 </div>
-<p>The report language would be just as constrained as the code:</p>
-<pre class="text"><code>Suspicious allocation site
-├── deterministic finding?  -&gt; fail, regardless of score
-├── evidence stale/missing? -&gt; fail closed in strict mode
-├── enough evidence?        -&gt; rank for review
-└── no finding, weak rank   -&gt; still not "safe"; just not next in line</code></pre>
-<p>I do not want the words “safe” or “approved” in that report. “Ranked for review” and “needs deterministic follow-up” are slower to read, but they do not make a promise the tool cannot keep.</p>
-<hr>
-</section>
-</section>
-<section id="why-let-ml-near-this-at-all" class="level2">
-<h2 class="anchored" data-anchor-id="why-let-ml-near-this-at-all">Why let ML near this at all</h2>
-<p>Because ranking is not judging.</p>
-<p>A deterministic leak harness can tell me that a workload grew across repeated runs. LSan can tell me a pointer was definitely leaked. Valgrind can tell me about invalid access and leak classes. What they do not give me is a cheap, stable ordering of hundreds of sites in a large generated program.</p>
-<p>A model could make that ordering less arbitrary. The cost of a false positive is that a human looks at a site. The cost of a false negative is that we do not run the next check on that site, while the deterministic tools still run later. The cost of a false <em>safe claim</em> is unacceptable, so that output is not in the vocabulary.</p>
-<p>That is the difference between an advisor and an authority.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/advisor-learning-loop.svg" class="img-fluid figure-img"></p>
-<figcaption>The learning loop is about trust, not larger models</figcaption>
-</figure>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>Link-time libraries are still useful
 </div>
-<hr>
-</section>
-<section id="what-the-learning-was" class="level2">
-<h2 class="anchored" data-anchor-id="what-the-learning-was">What the learning was</h2>
-<p>The biggest lesson is that an advisor is most useful when its power is tiny.</p>
-<p>The shipped advisor changes one optional probe. It has fixed thresholds, a versioned profile, source-line ids, and a canonical fallback. It cannot touch metatables, coercion, errors, Lua 5.1 versus 5.4 number rules, multiple returns, varargs, or the emitted IR when disabled. Because its blast radius is small, I can trust what it does.</p>
-<p>The designed memory advisor is even more constrained on paper. It would rank work for humans and deterministic tools. It would not train inside the build, change codegen, remove guards, alter the ABI or layout, become a raw-log model, or approve a release. I have not written it because the labels are not good enough yet. That is a feature of the plan, not a delay in the marketing.</p>
-<p>Plain Lua stays the contract through all of this. No pragmas, typed arrays, <code>ffi</code>, special calling conventions, or “write Lua the way the compiler likes”. If a fast path cannot keep that contract, it does not ship.</p>
-<p>So when I say advisor, I mean a tool that says one of three things:</p>
+</div>
+<div class="callout-body-container callout-body">
+<p>The build does not reject <code>.a</code>, <code>.lib</code>, <code>.o</code>, <code>.dll</code>, or <code>.so</code>. They are passed to the linker.</p>
+<p>The distinction is:</p>
 <ul>
-<li>“this optional shortcut did not pay for itself; use the canonical helper”;</li>
-<li>“this site is worth checking next”;</li>
-<li>“I do not know”.</li>
+<li>they are <strong>link inputs</strong>, not runtime-discovered modules;</li>
+<li>they do <strong>not</strong> automatically become Lua-callable;</li>
+<li>the plugin still has to publish a Lua table through <code>lib_register</code> and a startup callback.</li>
 </ul>
-<p>I do not mean “trust me”.</p>
-<hr>
-<p>For the measurements that made the threshold meaningful, see <a href="../stability-over-bragging-rights/">Stability Over Bragging Rights</a>. For the guard machinery around it, see <a href="../dynamic-values-without-pragmas/">Making Dynamic Lua Values Fast Without Asking Programmers to Help</a>. For the leak lanes and the trace that changed the draw-call plan, see <a href="../draw-calls-and-memory-boundaries/">Draw-Call Detective Work and the Memory Safety Boundary</a>.</p>
+<p>So a vendor SDK can arrive as a static library, but the Lua-facing surface still needs an explicit C glue layer.</p>
+</div>
+</div>
+</section>
+<section id="the-cache-matters-too" class="level2">
+<h2 class="anchored" data-anchor-id="the-cache-matters-too">The cache matters too</h2>
+<p>A compiler cache is only correct if all build inputs are part of the key. Plugin paths and contents are folded into the executable cache key, so changing a plugin does not accidentally reuse a plugin-less or stale executable.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+
+<pre class="mermaid mermaid-js">flowchart LR
+    A["Lua IR digest"] --&gt; K["exe cache key"]
+    B["compiler version"] --&gt; K
+    C["runtime digest"] --&gt; K
+    D["flags / dialect / advisor / profile"] --&gt; K
+    E["plugin path + content digests"] --&gt; K
+    K --&gt; H["cached executable or fresh link"]
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>This is another reason build-time plugins fit the project. The build graph knows about them. A runtime-loaded plugin is invisible to that cache and can silently change program behavior without changing the compiled artifact.</p>
+</section>
+<section id="the-api-is-the-lua-table-not-the-exported-function" class="level2">
+<h2 class="anchored" data-anchor-id="the-api-is-the-lua-table-not-the-exported-function">The API is the Lua table, not the exported function</h2>
+<p>This becomes even more obvious when I ask: how do I give VS Code completion for plugin functions?</p>
+<p>The bad idea is to scan a <code>.dll</code>/<code>.so</code>/<code>.a</code> and generate Lua stubs from exported symbols.</p>
+<p>Why it is bad:</p>
+<ol type="1">
+<li><strong>The exported symbol name is not the Lua name.</strong> <code>p_add</code> may be exposed as <code>testplug.add</code>.</li>
+<li><strong>The C signature is erased.</strong> Native callbacks receive a stack-like <code>Value *a, int n</code>; the real argument types live in <code>lr_checkint</code> calls or documentation.</li>
+<li><strong>Registration is code.</strong> A plugin can rename fields, nest tables, conditionally register functions, publish multiple globals, or mutate existing tables.</li>
+<li><strong>Static libraries are worse.</strong> A <code>.a</code> has no “runtime export” surface at all.</li>
+<li><strong>Platform formats disagree.</strong> ELF, PE, Mach-O, and archive formats each need their own parser and normalizer.</li>
+<li><strong>It would lie confidently.</strong> Completion is worse when it is wrong than when it is absent.</li>
+</ol>
+<p>The Lua-visible API is a semantic layer above the binary. I should describe that layer directly.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+
+<pre class="mermaid mermaid-js">flowchart TD
+    A["Binary export list"] --&gt; X["p_add, p_bump, lr_plugin_..."]
+    B["Runtime registration"] --&gt; Y["testplug.add, testplug.bump"]
+    C["Sidecar definition"] --&gt; Z["testplug.add(x: integer, y: integer): integer"]
+
+    X -. low truth .-&gt; Y
+    Y --&gt; Z
+
+    style X fill:#f8f5ec,stroke:#7a5200
+    style Y fill:#f0f5fa,stroke:#3186ff
+    style Z fill:#eef6f0,stroke:#008052
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+</section>
+<section id="sidecar-definitions-the-boring-correct-answer" class="level2">
+<h2 class="anchored" data-anchor-id="sidecar-definitions-the-boring-correct-answer">Sidecar definitions: the boring correct answer</h2>
+<p>A plugin should ship a small Lua definition file beside the C source:</p>
+<pre class="text"><code>audio_glue.c
+audio_glue.d.lua</code></pre>
+<p>The <code>.d.lua</code> file is not executed. It is a Lua Language Server meta file:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode lua code-with-copy"><code class="sourceCode lua"><span id="cb5-1"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@meta</span></span>
+<span id="cb5-2"></span>
+<span id="cb5-3"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@class</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> TestPlug</span></span>
+<span id="cb5-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@field</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> add fun(x: integer, y: integer): integer</span></span>
+<span id="cb5-5"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@field</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> bump fun(): integer</span></span>
+<span id="cb5-6"></span>
+<span id="cb5-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@type</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> TestPlug</span></span>
+<span id="cb5-8"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">testplug</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">nil</span></span></code></pre></div></div>
+<p>For a richer SDK:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode lua code-with-copy"><code class="sourceCode lua"><span id="cb6-1"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@meta</span></span>
+<span id="cb6-2"></span>
+<span id="cb6-3"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@class</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> SteamAudioHandle</span></span>
+<span id="cb6-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@field</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> id integer</span></span>
+<span id="cb6-5"></span>
+<span id="cb6-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@class</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> SteamAudio</span></span>
+<span id="cb6-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@field</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> create fun(scene: string): SteamAudioHandle</span></span>
+<span id="cb6-8"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@field</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> simulate fun(handle: SteamAudioHandle, frames: integer): boolean</span></span>
+<span id="cb6-9"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@field</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> release fun(handle: SteamAudioHandle)</span></span>
+<span id="cb6-10"></span>
+<span id="cb6-11"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">---</span><span class="an" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">@type</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"> SteamAudio</span></span>
+<span id="cb6-12"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">steamaudio</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">nil</span></span></code></pre></div></div>
+<p>LuaLS already has the right primitives for this:</p>
+<ul>
+<li><code>---@meta</code> marks the file as definitions rather than executable program code.</li>
+<li><code>---@class</code> plus <code>---@field</code> describes a table API.</li>
+<li><code>.luarc.json</code> can include a generated directory through <code>workspace.library</code>.</li>
+</ul>
+<p>So the build helper only needs to gather sidecars and produce one stable generated file.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+
+<pre class="mermaid mermaid-js">flowchart LR
+    A["--plugin myplug.c"] --&gt; B["find myplug.d.lua"]
+    C["--plugin vendor.lib"] --&gt; D["find vendor.d.lua"]
+    B --&gt; E["concatenate definitions"]
+    D --&gt; E
+    E --&gt; F[".luacomp/lsp/plugins.lua"]
+    F --&gt; G[".luarc.json workspace.library"]
+    G --&gt; H["VS Code completion + hover"]
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>Use a project-local generated path, not the OS temp directory. The editor needs a stable file path it can index.</p>
+</section>
+<section id="what-the-generated-file-gives-us" class="level2">
+<h2 class="anchored" data-anchor-id="what-the-generated-file-gives-us">What the generated file gives us</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Feature</th>
+<th style="text-align: center;">From binary exports</th>
+<th style="text-align: center;">From sidecar definitions</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Correct Lua name</td>
+<td style="text-align: center;">sometimes</td>
+<td style="text-align: center;">yes</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Parameter names</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Parameter types</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Return types</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Nested table types</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Hover docs</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Portable across platforms</td>
+<td style="text-align: center;">no</td>
+<td style="text-align: center;">yes</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Extra build complexity</td>
+<td style="text-align: center;">high</td>
+<td style="text-align: center;">low</td>
+</tr>
+</tbody>
+</table>
+<p>The sidecar is a contract. It can drift from the C code, but that is a normal API-documentation problem with a normal solution: test it.</p>
+<p>A small integration test can execute the built program and assert that the plugin table has the functions the sidecar claims. That is much cheaper than reverse-engineering every binary format.</p>
+</section>
+<section id="why-this-is-the-right-amount-of-machinery" class="level2">
+<h2 class="anchored" data-anchor-id="why-this-is-the-right-amount-of-machinery">Why this is the right amount of machinery</h2>
+<p>The tempting design is a universal native-module system: load any shared library, reflect its API, generate Lua bindings, generate editor metadata, and handle every platform.</p>
+<p>That is a bigger project, and it would weaken the main property I want: a LuaComp program is a deterministic artifact built from known inputs.</p>
+<p>The smaller design is:</p>
+<pre class="text"><code>C glue source
+  -&gt; compiled at build time
+  -&gt; registered through LR_PLUGIN
+  -&gt; exposed as a Lua table
+  -&gt; described by a .d.lua sidecar
+  -&gt; surfaced to the editor through generated LuaLS metadata</code></pre>
+<p>Every piece has one job.</p>
+<div class="callout callout-style-default callout-tip callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>The principle
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Do not make the binary export table answer questions it was never designed to answer. If the Lua API is a table, describe the table.</p>
+</div>
+</div>
+</section>
+<section id="final-shape" class="level2">
+<h2 class="anchored" data-anchor-id="final-shape">Final shape</h2>
+<p>The design I want is:</p>
+<ul>
+<li><strong>Plugins are build inputs</strong>, not runtime discoveries.</li>
+<li><strong>Lua-visible functions are registered</strong>, not inferred from exported C symbols.</li>
+<li><strong>Native libraries can be linked</strong>, but they still need C glue to become Lua APIs.</li>
+<li><strong>Editor metadata comes from Lua definition files</strong>, not binary reflection.</li>
+<li><strong>Generated LSP files live in the workspace</strong>, so VS Code can index them reliably.</li>
+</ul>
+<p>This keeps the compiler honest, the runtime simple, the executable reproducible, and the editor experience useful.</p>
+<p>It is not the most flexible plugin system possible. It is the smallest one that matches what LuaComp actually is: a compiler from Lua source to a native program.</p>
 
 
 </section>
@@ -403,497 +784,8 @@ font-style: inherit;">19</span></span></code></pre></div></div>
   <category>devlog</category>
   <category>programming</category>
   <category>compilers</category>
-  <category>ml</category>
-  <guid>https://flushwhy.github.io/posts/advisors-and-what-they-learned/</guid>
-  <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>Stability Over Bragging Rights</title>
-  <link>https://flushwhy.github.io/posts/stability-over-bragging-rights/</link>
-  <description><![CDATA[ 
-
-
-
-
-<p>I have a notes file full of benchmarks where luacomp looks good. Some of those numbers are useful. A few of them are mostly noise wearing a suit.</p>
-<p>The problem is not that the medians were wrong. It is that a median is a very small story to tell about a program that runs thousands of times in a game loop. If the distribution has a long tail, the median can be calm while the player sees a hitch. If the first run pays a one-time Windows cost, a single “before and after” screenshot can turn an environment event into a fake compiler result.</p>
-<p>So I stopped treating one number as the result. I added two stability harnesses and ran them long enough to be uncomfortable: 51 runs for the usual check, 201 runs when I wanted to stop arguing with noise.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/warmup-timeline.svg" class="img-fluid figure-img"></p>
-<figcaption>Warm-up separates a cold artifact from steady state</figcaption>
-</figure>
-</div>
-<section id="the-number-that-was-not-real" class="level2">
-<h2 class="anchored" data-anchor-id="the-number-that-was-not-real">The number that was not real</h2>
-<p>The first stability pass had 51 runs per workload, no warm-up, and a very impressive amount of variance: 180–292% CV, with maxima between 95 ms and 427 ms. That is not a compiler signal. That is a freshly written executable getting introduced to Windows.</p>
-<p>When I isolated a single new binary, the shape was obvious:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Run</th>
-<th style="text-align: right;">Time</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>first run after build</td>
-<td style="text-align: right;">91.6 ms</td>
-</tr>
-<tr class="even">
-<td>next runs</td>
-<td style="text-align: right;">4.8–5.2 ms</td>
-</tr>
-</tbody>
-</table>
-<p>The first run was doing AV scanning, page-cache work, and whatever else the OS decides to do when a new file appears. The next runs were the program I actually wanted to measure.</p>
-<p>This is why the harness now warms both engines before it records anything. It does not average the cold start into the answer. It throws that run away and says so out loud.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb1-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Generalized commands; point these at your own toolchain.</span></span>
-<span id="cb1-2"><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$env</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">LUACOMP</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"&lt;path to luacomp&gt;"</span></span>
-<span id="cb1-3"><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$env</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">LUAJIT</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"&lt;path to luajit&gt;"</span></span>
-<span id="cb1-4">powershell <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>NoProfile <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>ExecutionPolicy Bypass <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>File <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span>\tests\stability<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ps1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>Repeat <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">201</span></span></code></pre></div></div>
-<hr>
-</section>
-<section id="what-i-actually-report-now" class="level2">
-<h2 class="anchored" data-anchor-id="what-i-actually-report-now">What I actually report now</h2>
-<p><code>tests/stability.ps1</code> launches each benchmark many times per engine, with a high-resolution stopwatch around the process. Process startup is included for both engines, so the comparison is fair, but the absolute number is not a pure Lua number.<sup>1</sup></p>
-<p>For each engine it reports:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Field</th>
-<th>Why I care</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>median</td>
-<td>The usual steady-state answer.</td>
-</tr>
-<tr class="even">
-<td>p95 / p99</td>
-<td>What the slow tail looks like before the worst case.</td>
-</tr>
-<tr class="odd">
-<td>max</td>
-<td>The one run a person is most likely to remember.</td>
-</tr>
-<tr class="even">
-<td>stddev and CV</td>
-<td>Whether the median is sitting on a narrow or wide pile.</td>
-</tr>
-<tr class="odd">
-<td>tail ratio</td>
-<td><code>max / median</code>; a compact way to spot a long right side.</td>
-</tr>
-<tr class="even">
-<td>outliers</td>
-<td>Counts above <code>median * 1.5</code>.</td>
-</tr>
-</tbody>
-</table>
-<p>The harness also separates the labels. A workload can be slower and still be stable. Calling that “unstable” would be dishonest, because slowness and unpredictability are different failures.</p>
-<p>The actual gate is deliberately plain:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb2-1"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-gt</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10.0</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-and</span></span>
-<span id="cb2-2">    <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-gt</span> <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$jitStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span></span>
-<span id="cb2-3">  <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$stability</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"unstable"</span></span>
-<span id="cb2-4"><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span></span>
-<span id="cb2-5"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">elseif</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">Tail</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-gt</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">[</span>math<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">]::</span>Max<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">,</span> <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$jitStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">Tail</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">))</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span></span>
-<span id="cb2-6">  <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$stability</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tail"</span></span>
-<span id="cb2-7"><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span></span>
-<span id="cb2-8"></span>
-<span id="cb2-9"><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"same"</span></span>
-<span id="cb2-10"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$ratio</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-gt</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.25</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span> <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"slower"</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span></span>
-<span id="cb2-11"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">elseif</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$ratio</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-lt</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.8</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span> <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"faster"</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span></span></code></pre></div></div>
-<p>No model, no vibe, no “looks fine to me”. Just thresholds I can explain.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/stability-map.svg" class="img-fluid figure-img"></p>
-<figcaption>Speed and stability are separate axes</figcaption>
-</figure>
-</div>
-<p>That little map is the mental model I wish I had written down earlier. The goal is not merely the left side or the right side. It is the top-right box: fast and steady. A slow-but-steady result is a known cost I can park. A fast-but-spiky result is usually a measurement bug waiting to be found.</p>
-<hr>
-</section>
-<section id="luajit-variance-is-part-of-the-comparison" class="level2">
-<h2 class="anchored" data-anchor-id="luajit-variance-is-part-of-the-comparison">LuaJIT variance is part of the comparison</h2>
-<p>One thing I did not expect was how useful it was to watch LuaJIT’s variance too. LuaJIT is not a constant-time oracle. On this machine it has its own warm-up behavior and its own tails.</p>
-<p>A clean 51-run interleaved pass showed luacomp faster on <code>len_loop</code>, <code>loop_limit</code>, <code>sort_cmp</code>, <code>typed_call</code>, and <code>upvalue_values</code>. It also showed two real gaps:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Workload</th>
-<th style="text-align: right;">luacomp median</th>
-<th style="text-align: right;">LuaJIT median</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>field_access</td>
-<td style="text-align: right;">19.45 ms</td>
-<td style="text-align: right;">7.66 ms</td>
-</tr>
-<tr class="even">
-<td>dynamic_values</td>
-<td style="text-align: right;">12.54 ms</td>
-<td style="text-align: right;">7.70 ms</td>
-</tr>
-</tbody>
-</table>
-<p>Those gaps are real, but they are not the same thing as instability. The stability label stayed separate.</p>
-<p>Then I ran the long pass on <code>field_access</code>:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Engine</th>
-<th style="text-align: right;">Median</th>
-<th style="text-align: right;">CV</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>luacomp</td>
-<td style="text-align: right;">20.81 ms</td>
-<td style="text-align: right;">10.7%</td>
-</tr>
-<tr class="even">
-<td>LuaJIT</td>
-<td style="text-align: right;">8.55 ms</td>
-<td style="text-align: right;">14.4%</td>
-</tr>
-</tbody>
-</table>
-<p>The log recorded 0/1/4 outliers across the reported tail columns. The speed gap was still there, about 2.44x. The variance and tail behavior, though, were LuaJIT-like. In fact LuaJIT’s CV was higher in that pass.</p>
-<p>That does not make the gap disappear. It means the next fix is a compiler problem, not a harness problem. I would rather know that distinction before spending a week chasing a ghost.</p>
-<hr>
-</section>
-<section id="isolating-game-lua-from-the-renderer" class="level2">
-<h2 class="anchored" data-anchor-id="isolating-game-lua-from-the-renderer">Isolating game Lua from the renderer</h2>
-<p>Whole-game benchmarks were lying in a different way. The software renderer dominated them, so changes to Lua execution barely moved the number. Captured game-loop timings went from 12,925.9 ms to 12,895.0 ms for Lumen Vault and from 1,342.3 ms to 1,316.5 ms for Starfall after a real arithmetic fast path. That is a tiny end-to-end change because rasterization is the main character.</p>
-<p>So I built a no-op LÖVE stub instead.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/stub-isolation.svg" class="img-fluid figure-img"></p>
-<figcaption>The no-op stub isolates Lua logic</figcaption>
-</figure>
-</div>
-<p>The same copied game sources and the same <code>driver.lua</code> run under both engines. The stub:</p>
-<ul>
-<li>replaces drawing and audio with no-ops;</li>
-<li>fixes <code>math.random</code> to the same Lehmer stream for both engines;</li>
-<li>counts draw calls instead of drawing them;</li>
-<li>prints <code>DRAWS</code> so the harness can check that both engines did the same work.</li>
-</ul>
-<p>The luacomp driver is built with <code>--no-love --lua 5.1</code>; LuaJIT runs the same plain Lua driver. If the draw counts do not match, the timing result is not a comparison. It is two different programs wearing the same name.</p>
-<p>The long game pass used 201 runs at 300 frames, after three warm-ups:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 13%">
-<col style="width: 18%">
-<col style="width: 18%">
-<col style="width: 18%">
-<col style="width: 18%">
-<col style="width: 13%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Mode</th>
-<th style="text-align: right;">luacomp median</th>
-<th style="text-align: right;">LuaJIT median</th>
-<th style="text-align: right;">luacomp CV</th>
-<th style="text-align: right;">LuaJIT CV</th>
-<th>Outliers</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>idle</td>
-<td style="text-align: right;">37.45 ms</td>
-<td style="text-align: right;">23.56 ms</td>
-<td style="text-align: right;">6.3%</td>
-<td style="text-align: right;">10.3%</td>
-<td>0 / 0</td>
-</tr>
-<tr class="even">
-<td>demo</td>
-<td style="text-align: right;">38.92 ms</td>
-<td style="text-align: right;">31.00 ms</td>
-<td style="text-align: right;">7.6%</td>
-<td style="text-align: right;">9.8%</td>
-<td>0 / 0</td>
-</tr>
-</tbody>
-</table>
-<p>So the Lumen Lua logic was more stable than LuaJIT on this machine, while still being 1.59x slower in idle and 1.26x slower in demo. I parked that speed gap on purpose. The user asked for stability coverage, and honestly, this was the more informative result.</p>
-<hr>
-</section>
-<section id="why-software-rendering-stayed-out" class="level2">
-<h2 class="anchored" data-anchor-id="why-software-rendering-stayed-out">Why software rendering stayed out</h2>
-<p>I did not exclude the software renderer because it was inconvenient. I excluded it because it answers a different question.</p>
-<p>The headless renderer is useful for end-to-frame checks: it proved that rendered frame 300 was byte-identical before and after one compiler change, for both games. That is a great correctness gate.</p>
-<p>It is a bad lens for Lua stability because:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Question</th>
-<th>Right harness</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Did the final frame stay identical?</td>
-<td>Headless software renderer</td>
-</tr>
-<tr class="even">
-<td>Is Lua execution stable across runs?</td>
-<td>No-op stub + 201-run sweep</td>
-</tr>
-<tr class="odd">
-<td>Where does whole-game time actually go?</td>
-<td>Both, and compare them</td>
-</tr>
-<tr class="even">
-<td>Does LuaJIT run the same draw workload?</td>
-<td>Stub with draw-count gate</td>
-</tr>
-</tbody>
-</table>
-<p>The renderer also creates a tempting but wrong conclusion: “the compiler did nothing”. What it really means is “the compiler’s change is small compared to filling pixels”. Those are different sentences.</p>
-<p>The stub keeps argument construction, <code>table.sort</code>, coroutines, module state, and temporary tables. That is where the remaining whole-game gap lives. With drawing disabled, the three-engine comparison brings Lumen much closer; the big remaining cost is not boxed arithmetic.</p>
-<hr>
-</section>
-<section id="the-decision-tree-i-use-now" class="level2">
-<h2 class="anchored" data-anchor-id="the-decision-tree-i-use-now">The decision tree I use now</h2>
-<pre class="text"><code>Is the binary freshly written?
-├── yes → warm it up, then measure; never report run 1 as steady state
-└── no
-   ├── Did both engines do the same work?
-   │   ├── no  → stop; fix the workload or the stub
-   │   └── yes → continue
-   ├── Is CV or tail clearly worse than the baseline?
-   │   ├── yes → stability bug; inspect the harness before the compiler
-   │   └── no  → distribution is comparable
-   └── Is the median still slower?
-       ├── yes → real speed gap; park it as compiler work
-       └── no  → log the win, but keep the tails attached</code></pre>
-<p>The important branch is near the top. A work mismatch invalidates the timing before I even look at milliseconds.</p>
-<hr>
-</section>
-<section id="what-i-still-do-not-know" class="level2">
-<h2 class="anchored" data-anchor-id="what-i-still-do-not-know">What I still do not know</h2>
-<p>This is one Windows toolchain, one machine, and a handful of workloads. I am not claiming these numbers are universal. AV settings, power management, page-cache state, and CPU frequency can all move the shape.</p>
-<p>I also do not know yet whether the <code>field_access</code> gap is one missing representation decision or several small ones. The Stage 5 probe and Stage 7 advisor helped a little, but the honest answer is that equal-content string keys, baked tables, and boxed values still cost more than I want.</p>
-<p>What I do know is cleaner than before:</p>
-<ul>
-<li>Cold starts are not compiler regressions.</li>
-<li>LuaJIT variance is measured, not assumed away.</li>
-<li>Speed and stability are separate labels.</li>
-<li>A no-op stub can isolate Lua work without pretending draw calls do not exist.</li>
-<li>201 runs turn “I think this is noise” into a distribution I can discuss.</li>
-</ul>
-<p>A single median is a brag. A distribution is an engineering log. I would rather write the second one.</p>
-
-
-</section>
-
-
-<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>
-
-<ol>
-<li id="fn1"><p>The harness includes process startup for both engines on purpose. It makes the absolute numbers less flattering and the comparison more honest.↩︎</p></li>
-</ol>
-</section></div> ]]></description>
-  <category>devlog</category>
-  <category>programming</category>
-  <category>performance</category>
-  <guid>https://flushwhy.github.io/posts/stability-over-bragging-rights/</guid>
-  <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
+  <guid>https://flushwhy.github.io/posts/luacomp-native-plugins-and-lsp/</guid>
+  <pubDate>Thu, 17 Dec 2026 00:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Making Dynamic Lua Values Fast Without Asking Programmers to Help</title>
@@ -1413,6 +1305,494 @@ font-style: inherit;">))</span></span></code></pre></div></div>
   <category>programming</category>
   <category>compilers</category>
   <guid>https://flushwhy.github.io/posts/dynamic-values-without-pragmas/</guid>
+  <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
+</item>
+<item>
+  <title>Stability Over Bragging Rights</title>
+  <link>https://flushwhy.github.io/posts/stability-over-bragging-rights/</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>I have a notes file full of benchmarks where luacomp looks good. Some of those numbers are useful. A few of them are mostly noise wearing a suit.</p>
+<p>The problem is not that the medians were wrong. It is that a median is a very small story to tell about a program that runs thousands of times in a game loop. If the distribution has a long tail, the median can be calm while the player sees a hitch. If the first run pays a one-time Windows cost, a single “before and after” screenshot can turn an environment event into a fake compiler result.</p>
+<p>So I stopped treating one number as the result. I added two stability harnesses and ran them long enough to be uncomfortable: 51 runs for the usual check, 201 runs when I wanted to stop arguing with noise.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/warmup-timeline.svg" class="img-fluid figure-img"></p>
+<figcaption>Warm-up separates a cold artifact from steady state</figcaption>
+</figure>
+</div>
+<section id="the-number-that-was-not-real" class="level2">
+<h2 class="anchored" data-anchor-id="the-number-that-was-not-real">The number that was not real</h2>
+<p>The first stability pass had 51 runs per workload, no warm-up, and a very impressive amount of variance: 180–292% CV, with maxima between 95 ms and 427 ms. That is not a compiler signal. That is a freshly written executable getting introduced to Windows.</p>
+<p>When I isolated a single new binary, the shape was obvious:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Run</th>
+<th style="text-align: right;">Time</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>first run after build</td>
+<td style="text-align: right;">91.6 ms</td>
+</tr>
+<tr class="even">
+<td>next runs</td>
+<td style="text-align: right;">4.8–5.2 ms</td>
+</tr>
+</tbody>
+</table>
+<p>The first run was doing AV scanning, page-cache work, and whatever else the OS decides to do when a new file appears. The next runs were the program I actually wanted to measure.</p>
+<p>This is why the harness now warms both engines before it records anything. It does not average the cold start into the answer. It throws that run away and says so out loud.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb1-1"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># Generalized commands; point these at your own toolchain.</span></span>
+<span id="cb1-2"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$env</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">LUACOMP</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"&lt;path to luacomp&gt;"</span></span>
+<span id="cb1-3"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$env</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">LUAJIT</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"&lt;path to luajit&gt;"</span></span>
+<span id="cb1-4">powershell <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>NoProfile <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>ExecutionPolicy Bypass <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>File <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>\tests\stability<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ps1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>Repeat <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">201</span></span></code></pre></div></div>
+<hr>
+</section>
+<section id="what-i-actually-report-now" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-actually-report-now">What I actually report now</h2>
+<p><code>tests/stability.ps1</code> launches each benchmark many times per engine, with a high-resolution stopwatch around the process. Process startup is included for both engines, so the comparison is fair, but the absolute number is not a pure Lua number.<sup>1</sup></p>
+<p>For each engine it reports:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Why I care</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>median</td>
+<td>The usual steady-state answer.</td>
+</tr>
+<tr class="even">
+<td>p95 / p99</td>
+<td>What the slow tail looks like before the worst case.</td>
+</tr>
+<tr class="odd">
+<td>max</td>
+<td>The one run a person is most likely to remember.</td>
+</tr>
+<tr class="even">
+<td>stddev and CV</td>
+<td>Whether the median is sitting on a narrow or wide pile.</td>
+</tr>
+<tr class="odd">
+<td>tail ratio</td>
+<td><code>max / median</code>; a compact way to spot a long right side.</td>
+</tr>
+<tr class="even">
+<td>outliers</td>
+<td>Counts above <code>median * 1.5</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>The harness also separates the labels. A workload can be slower and still be stable. Calling that “unstable” would be dishonest, because slowness and unpredictability are different failures.</p>
+<p>The actual gate is deliberately plain:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb2-1"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-gt</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10.0</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-and</span></span>
+<span id="cb2-2">    <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-gt</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$jitStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb2-3">  <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$stability</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"unstable"</span></span>
+<span id="cb2-4"><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span>
+<span id="cb2-5"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">elseif</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Tail</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-gt</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">[</span>math<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">]::</span>Max<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$jitStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Tail</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">))</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb2-6">  <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$stability</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"tail"</span></span>
+<span id="cb2-7"><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span>
+<span id="cb2-8"></span>
+<span id="cb2-9"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"same"</span></span>
+<span id="cb2-10"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$ratio</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-gt</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.25</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"slower"</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span>
+<span id="cb2-11"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">elseif</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$ratio</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-lt</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.8</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"faster"</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span></code></pre></div></div>
+<p>No model, no vibe, no “looks fine to me”. Just thresholds I can explain.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/stability-map.svg" class="img-fluid figure-img"></p>
+<figcaption>Speed and stability are separate axes</figcaption>
+</figure>
+</div>
+<p>That little map is the mental model I wish I had written down earlier. The goal is not merely the left side or the right side. It is the top-right box: fast and steady. A slow-but-steady result is a known cost I can park. A fast-but-spiky result is usually a measurement bug waiting to be found.</p>
+<hr>
+</section>
+<section id="luajit-variance-is-part-of-the-comparison" class="level2">
+<h2 class="anchored" data-anchor-id="luajit-variance-is-part-of-the-comparison">LuaJIT variance is part of the comparison</h2>
+<p>One thing I did not expect was how useful it was to watch LuaJIT’s variance too. LuaJIT is not a constant-time oracle. On this machine it has its own warm-up behavior and its own tails.</p>
+<p>A clean 51-run interleaved pass showed luacomp faster on <code>len_loop</code>, <code>loop_limit</code>, <code>sort_cmp</code>, <code>typed_call</code>, and <code>upvalue_values</code>. It also showed two real gaps:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Workload</th>
+<th style="text-align: right;">luacomp median</th>
+<th style="text-align: right;">LuaJIT median</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>field_access</td>
+<td style="text-align: right;">19.45 ms</td>
+<td style="text-align: right;">7.66 ms</td>
+</tr>
+<tr class="even">
+<td>dynamic_values</td>
+<td style="text-align: right;">12.54 ms</td>
+<td style="text-align: right;">7.70 ms</td>
+</tr>
+</tbody>
+</table>
+<p>Those gaps are real, but they are not the same thing as instability. The stability label stayed separate.</p>
+<p>Then I ran the long pass on <code>field_access</code>:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Engine</th>
+<th style="text-align: right;">Median</th>
+<th style="text-align: right;">CV</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>luacomp</td>
+<td style="text-align: right;">20.81 ms</td>
+<td style="text-align: right;">10.7%</td>
+</tr>
+<tr class="even">
+<td>LuaJIT</td>
+<td style="text-align: right;">8.55 ms</td>
+<td style="text-align: right;">14.4%</td>
+</tr>
+</tbody>
+</table>
+<p>The log recorded 0/1/4 outliers across the reported tail columns. The speed gap was still there, about 2.44x. The variance and tail behavior, though, were LuaJIT-like. In fact LuaJIT’s CV was higher in that pass.</p>
+<p>That does not make the gap disappear. It means the next fix is a compiler problem, not a harness problem. I would rather know that distinction before spending a week chasing a ghost.</p>
+<hr>
+</section>
+<section id="isolating-game-lua-from-the-renderer" class="level2">
+<h2 class="anchored" data-anchor-id="isolating-game-lua-from-the-renderer">Isolating game Lua from the renderer</h2>
+<p>Whole-game benchmarks were lying in a different way. The software renderer dominated them, so changes to Lua execution barely moved the number. Captured game-loop timings went from 12,925.9 ms to 12,895.0 ms for Lumen Vault and from 1,342.3 ms to 1,316.5 ms for Starfall after a real arithmetic fast path. That is a tiny end-to-end change because rasterization is the main character.</p>
+<p>So I built a no-op LÖVE stub instead.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/stub-isolation.svg" class="img-fluid figure-img"></p>
+<figcaption>The no-op stub isolates Lua logic</figcaption>
+</figure>
+</div>
+<p>The same copied game sources and the same <code>driver.lua</code> run under both engines. The stub:</p>
+<ul>
+<li>replaces drawing and audio with no-ops;</li>
+<li>fixes <code>math.random</code> to the same Lehmer stream for both engines;</li>
+<li>counts draw calls instead of drawing them;</li>
+<li>prints <code>DRAWS</code> so the harness can check that both engines did the same work.</li>
+</ul>
+<p>The luacomp driver is built with <code>--no-love --lua 5.1</code>; LuaJIT runs the same plain Lua driver. If the draw counts do not match, the timing result is not a comparison. It is two different programs wearing the same name.</p>
+<p>The long game pass used 201 runs at 300 frames, after three warm-ups:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 13%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mode</th>
+<th style="text-align: right;">luacomp median</th>
+<th style="text-align: right;">LuaJIT median</th>
+<th style="text-align: right;">luacomp CV</th>
+<th style="text-align: right;">LuaJIT CV</th>
+<th>Outliers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>idle</td>
+<td style="text-align: right;">37.45 ms</td>
+<td style="text-align: right;">23.56 ms</td>
+<td style="text-align: right;">6.3%</td>
+<td style="text-align: right;">10.3%</td>
+<td>0 / 0</td>
+</tr>
+<tr class="even">
+<td>demo</td>
+<td style="text-align: right;">38.92 ms</td>
+<td style="text-align: right;">31.00 ms</td>
+<td style="text-align: right;">7.6%</td>
+<td style="text-align: right;">9.8%</td>
+<td>0 / 0</td>
+</tr>
+</tbody>
+</table>
+<p>So the Lumen Lua logic was more stable than LuaJIT on this machine, while still being 1.59x slower in idle and 1.26x slower in demo. I parked that speed gap on purpose. The user asked for stability coverage, and honestly, this was the more informative result.</p>
+<hr>
+</section>
+<section id="why-software-rendering-stayed-out" class="level2">
+<h2 class="anchored" data-anchor-id="why-software-rendering-stayed-out">Why software rendering stayed out</h2>
+<p>I did not exclude the software renderer because it was inconvenient. I excluded it because it answers a different question.</p>
+<p>The headless renderer is useful for end-to-frame checks: it proved that rendered frame 300 was byte-identical before and after one compiler change, for both games. That is a great correctness gate.</p>
+<p>It is a bad lens for Lua stability because:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Question</th>
+<th>Right harness</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Did the final frame stay identical?</td>
+<td>Headless software renderer</td>
+</tr>
+<tr class="even">
+<td>Is Lua execution stable across runs?</td>
+<td>No-op stub + 201-run sweep</td>
+</tr>
+<tr class="odd">
+<td>Where does whole-game time actually go?</td>
+<td>Both, and compare them</td>
+</tr>
+<tr class="even">
+<td>Does LuaJIT run the same draw workload?</td>
+<td>Stub with draw-count gate</td>
+</tr>
+</tbody>
+</table>
+<p>The renderer also creates a tempting but wrong conclusion: “the compiler did nothing”. What it really means is “the compiler’s change is small compared to filling pixels”. Those are different sentences.</p>
+<p>The stub keeps argument construction, <code>table.sort</code>, coroutines, module state, and temporary tables. That is where the remaining whole-game gap lives. With drawing disabled, the three-engine comparison brings Lumen much closer; the big remaining cost is not boxed arithmetic.</p>
+<hr>
+</section>
+<section id="the-decision-tree-i-use-now" class="level2">
+<h2 class="anchored" data-anchor-id="the-decision-tree-i-use-now">The decision tree I use now</h2>
+<pre class="text"><code>Is the binary freshly written?
+├── yes → warm it up, then measure; never report run 1 as steady state
+└── no
+   ├── Did both engines do the same work?
+   │   ├── no  → stop; fix the workload or the stub
+   │   └── yes → continue
+   ├── Is CV or tail clearly worse than the baseline?
+   │   ├── yes → stability bug; inspect the harness before the compiler
+   │   └── no  → distribution is comparable
+   └── Is the median still slower?
+       ├── yes → real speed gap; park it as compiler work
+       └── no  → log the win, but keep the tails attached</code></pre>
+<p>The important branch is near the top. A work mismatch invalidates the timing before I even look at milliseconds.</p>
+<hr>
+</section>
+<section id="what-i-still-do-not-know" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-still-do-not-know">What I still do not know</h2>
+<p>This is one Windows toolchain, one machine, and a handful of workloads. I am not claiming these numbers are universal. AV settings, power management, page-cache state, and CPU frequency can all move the shape.</p>
+<p>I also do not know yet whether the <code>field_access</code> gap is one missing representation decision or several small ones. The Stage 5 probe and Stage 7 advisor helped a little, but the honest answer is that equal-content string keys, baked tables, and boxed values still cost more than I want.</p>
+<p>What I do know is cleaner than before:</p>
+<ul>
+<li>Cold starts are not compiler regressions.</li>
+<li>LuaJIT variance is measured, not assumed away.</li>
+<li>Speed and stability are separate labels.</li>
+<li>A no-op stub can isolate Lua work without pretending draw calls do not exist.</li>
+<li>201 runs turn “I think this is noise” into a distribution I can discuss.</li>
+</ul>
+<p>A single median is a brag. A distribution is an engineering log. I would rather write the second one.</p>
+
+
+</section>
+
+
+<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>
+
+<ol>
+<li id="fn1"><p>The harness includes process startup for both engines on purpose. It makes the absolute numbers less flattering and the comparison more honest.↩︎</p></li>
+</ol>
+</section></div> ]]></description>
+  <category>devlog</category>
+  <category>programming</category>
+  <category>performance</category>
+  <guid>https://flushwhy.github.io/posts/stability-over-bragging-rights/</guid>
   <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
 </item>
 <item>
@@ -1978,6 +2358,402 @@ font-style: inherit;">--valgrind</span></span></code></pre></div></div>
   <category>programming</category>
   <category>memory</category>
   <guid>https://flushwhy.github.io/posts/draw-calls-and-memory-boundaries/</guid>
+  <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
+</item>
+<item>
+  <title>What the Advisors Are Actually Doing</title>
+  <link>https://flushwhy.github.io/posts/advisors-and-what-they-learned/</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>I keep using the word <em>advisor</em>, so it deserves its own note. I do not have a model that decides Lua is safe. I do not have a compiler that approves itself. What I have is one small deterministic advisor that shipped, and one memory-risk advisor that exists only as a design document.</p>
+<p>That distinction is the whole point.</p>
+<p>An advisor can make a narrow choice between paths that are already correct. It cannot invent a new correctness rule, delete a guard because a score looked good, or tell a CI job that a memory finding is fine. The deterministic runtime and the sanitizer/leak tools still own those answers.</p>
+<blockquote class="blockquote">
+<p>An advisor chooses among legal paths. It is not the authority on whether the path is legal.</p>
+</blockquote>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/advisor-family.svg" class="img-fluid figure-img"></p>
+<figcaption>One family, two very different jobs</figcaption>
+</figure>
+</div>
+<hr>
+<section id="two-advisors-not-one" class="level2">
+<h2 class="anchored" data-anchor-id="two-advisors-not-one">Two advisors, not one</h2>
+<p>It is easy to collapse these into “the AI part of the compiler”. That would be wrong, and it would make the shipped code sound more magical than it is.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th></th>
+<th>Stage 7 guard-outcome advisor</th>
+<th>Stage 8 memory-risk advisor</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Status</td>
+<td>implemented and tested</td>
+<td>design only</td>
+</tr>
+<tr class="even">
+<td>Input</td>
+<td>hit/fall counters from real runs</td>
+<td>emitted IR features plus normalized deterministic evidence</td>
+</tr>
+<tr class="odd">
+<td>Decision</td>
+<td>skip an optional inline string probe</td>
+<td>rank sites and choose the next check</td>
+</tr>
+<tr class="even">
+<td>Learning</td>
+<td>none at runtime; fixed thresholds</td>
+<td>possible small offline model, not implemented</td>
+</tr>
+<tr class="odd">
+<td>Authority</td>
+<td>none over semantics</td>
+<td>none over semantics</td>
+</tr>
+<tr class="even">
+<td>Default IR</td>
+<td>unchanged</td>
+<td>unchanged when off</td>
+</tr>
+</tbody>
+</table>
+<p>Calling both of them advisors is intentional. Calling both of them machine learning would not be.</p>
+<p>The Stage 7 advisor is a fixed rule over measured guard outcomes. The Stage 8 idea might use a small model later, but only as a triage queue. Neither one is allowed to say “safe”.</p>
+<hr>
+</section>
+<section id="advisor-1-the-profiler-that-only-deletes-a-shortcut" class="level2">
+<h2 class="anchored" data-anchor-id="advisor-1-the-profiler-that-only-deletes-a-shortcut">Advisor 1: the profiler that only deletes a shortcut</h2>
+<p>By Stage 7, one guarded choice had started to look silly. The shared inline string-field probe reads an object field once, then tries a cheap pointer identity check on a string key. If the pointer matches, it uses a native shortcut. If it does not, it calls the canonical <code>lr_index</code>, which handles metatables, equal-content strings, coercion, and errors.</p>
+<p>That is a good shape when the pointer matches. It is dead weight when it never matches.</p>
+<p>Baked tables rebuild string keys with <code>str_new</code>. A key that was a compile-time constant in source therefore has a different <code>LStr</code> pointer from the runtime key. The probe was correct, but every inline probe in those tables fell back. I could have guessed that. Instead I made the compiler measure it.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/profile-pipeline.svg" class="img-fluid figure-img"></p>
+<figcaption>Guard outcomes become a versioned profile, not a vague hunch</figcaption>
+</figure>
+</div>
+<section id="what-the-training-build-emits" class="level3">
+<h3 class="anchored" data-anchor-id="what-the-training-build-emits">What the training build emits</h3>
+<p><code>LUACOMP_PROFILE=&lt;path&gt;</code> builds a training binary. That binary calls <code>lr_profile_init</code> once at entry and <code>lr_profile_event(id, hit|fall)</code> at every inline string probe. At exit it dumps a small, sorted text file:</p>
+<pre class="text"><code>luacomp-profile-v1
+&lt;source-digest&gt;
+142   0   418
+287   5   611</code></pre>
+<p>The rows are <code>id hits falls</code>. Ids are source lines, not pointers or hash-table order. That is boring on purpose: the id does not move when an advisor decision changes emission. The digest covers the compiler version, Lua dialect, LÖVE mode, and all source texts.</p>
+<p>Generalized usage:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># collect guard outcomes</span></span>
+<span id="cb2-2"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">LUACOMP_PROFILE</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>guard-profile.txt <span class="ex" style="color: null;
+background-color: null;
+font-style: inherit;">luacomp</span> build game.lua</span>
+<span id="cb2-3"></span>
+<span id="cb2-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># consume them</span></span>
+<span id="cb2-5"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">LUACOMP_ADVISOR</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>auto <span class="ex" style="color: null;
+background-color: null;
+font-style: inherit;">luacomp</span> build game.lua</span></code></pre></div></div>
+<p><code>LUACOMP_ADVISOR=conservative</code> skips the optional probe without a profile. It is useful for correctness checks and bisecting. A normal build emits no counters at all.</p>
+</section>
+<section id="the-decision-is-deliberately-dumb" class="level3">
+<h3 class="anchored" data-anchor-id="the-decision-is-deliberately-dumb">The decision is deliberately dumb</h3>
+<p>The actual rule is a handful of lines:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode ocaml code-with-copy"><code class="sourceCode ocaml"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">let</span> should_skip_entry entry =</span>
+<span id="cb3-2">  <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">let</span> total = entry.hits + entry.falls <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span></span>
+<span id="cb3-3">  entry.falls &gt;= <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> &amp;&amp; entry.falls * <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20</span> &gt; total * <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">19</span></span></code></pre></div></div>
+<p>In plain words: skip only when there are at least 100 samples and more than 95% of them fall back. There are no learned weights in the shipped compiler. No model is embedded in <code>build</code> or <code>emit-ir</code>. A high fallback count does not prove a fast path is wrong; it only proves that this optional shortcut is not paying for itself at that site.</p>
+<p>The most important word there is <em>optional</em>. Skipping the inline probe does not remove a guard. The canonical <code>lr_index</code> still runs and still owns all Lua semantics.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mode</th>
+<th>Emitted behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>default</td>
+<td>inline probe kept, no counters</td>
+</tr>
+<tr class="even">
+<td>training</td>
+<td>counters emitted, decision not applied</td>
+</tr>
+<tr class="odd">
+<td><code>auto</code> with valid profile</td>
+<td>selected probes skipped, canonical helper kept</td>
+</tr>
+<tr class="even">
+<td><code>auto</code> with stale/malformed profile</td>
+<td>warning, default emission</td>
+</tr>
+<tr class="odd">
+<td><code>conservative</code></td>
+<td>all optional probes skipped without needing a profile</td>
+</tr>
+</tbody>
+</table>
+<p>Stale, truncated, unknown-version, missing, or malformed profiles warn and fall back to today’s exact emission. If the evidence is not trustworthy, the compiler does not get clever.</p>
+</section>
+<section id="what-it-bought" class="level3">
+<h3 class="anchored" data-anchor-id="what-it-bought">What it bought</h3>
+<p>The checks mattered more than the speed number:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Gate</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Default IR</td>
+<td>byte-identical to the previous stage</td>
+</tr>
+<tr class="even">
+<td>Full suite</td>
+<td>45 passed, 2 known failures, in default and conservative modes</td>
+</tr>
+<tr class="odd">
+<td><code>tests/advisor.ps1</code></td>
+<td>all forced-decision checks passed</td>
+</tr>
+<tr class="even">
+<td><code>field_access</code>, 11 interleaved runs each</td>
+<td>19.7 ms to 18.3 ms median</td>
+</tr>
+<tr class="odd">
+<td>Game benchmark</td>
+<td>early -0.3%/+1.6%, repeat +0.6%/+0.2%; called noise</td>
+</tr>
+<tr class="even">
+<td>ASan and ASan+UBSan</td>
+<td>6 passed / 0 failed</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>field_access</code> win was believable because the profile explained it. The game result was not a win, and I said so. Default IR was unchanged, so a sub-percent move there was not a compiler victory. It was the same lesson the stability harness kept teaching me: a number without a distribution is a story, not evidence.</p>
+<hr>
+</section>
+</section>
+<section id="what-stage-7-actually-taught-me" class="level2">
+<h2 class="anchored" data-anchor-id="what-stage-7-actually-taught-me">What Stage 7 actually taught me</h2>
+<p>The useful learning was not “profiles make code faster”. It was more specific.</p>
+<ol type="1">
+<li><strong>A guard has a hit rate.</strong> A cheap check is not cheap if it misses every time. That sounds obvious, but it only became actionable once I counted outcomes at the exact source site.</li>
+<li><strong>A boring id is a feature.</strong> Source lines survived advisor decisions. Pointer-based ids would have made profiles fragile and hard to diff.</li>
+<li><strong>A digest is part of correctness.</strong> Compiler version, dialect, LÖVE mode, and sources have to match. Otherwise an old profile can quietly describe a different program.</li>
+<li><strong>An advisor can be deterministic.</strong> Fixed thresholds earned their place by being explainable and testable. I did not need a model to skip a probe that fell back 999 times out of 1000.</li>
+<li><strong>Output parity is the gate.</strong> The skipped shortcut still lands in the same canonical helper. Correctness tests compare behavior, not vibes.</li>
+</ol>
+<p>If any one of those had been missing, I would not have kept the advisor.</p>
+<hr>
+</section>
+<section id="advisor-2-memory-risk-ranking-still-on-paper" class="level2">
+<h2 class="anchored" data-anchor-id="advisor-2-memory-risk-ranking-still-on-paper">Advisor 2: memory-risk ranking, still on paper</h2>
+<p>The second advisor exists because profiling and safety are both big parts of this project. I want to find likely memory trouble early, but I do not want a model deciding that a program is clean.</p>
+<p>Windows makes that boundary especially clear. LeakSanitizer is not supported in this toolchain. The Windows harness uses forced-GC checkpoints and private bytes, with a lower-envelope condition because heaps commit and decommit during normal churn. Linux can use LSan and Valgrind. Those are different kinds of evidence, and neither is a mathematical proof of zero leaks.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/evidence-ladder.svg" class="img-fluid figure-img"></p>
+<figcaption>Evidence has to climb a ladder before it can even be ranked</figcaption>
+</figure>
+</div>
+<section id="what-the-advisor-would-look-at" class="level3">
+<h3 class="anchored" data-anchor-id="what-the-advisor-would-look-at">What the advisor would look at</h3>
+<p>The smallest version extracts features offline from emitted LLVM IR text and joins them with normalized sanitizer and leak summaries. No new LLVM pass, no runtime instrumentation, and no change to generated code.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Feature family</th>
+<th>Examples</th>
+<th>Why it is interesting</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Allocation</td>
+<td><code>lr_box_new</code>, <code>lr_closure_new</code>, <code>lr_table_new</code></td>
+<td>where lifetime pressure starts</td>
+</tr>
+<tr class="even">
+<td>Mutation</td>
+<td><code>lr_table_seti</code>, <code>lr_table_rawset</code>, <code>lr_setindex</code></td>
+<td>retention through tables</td>
+</tr>
+<tr class="odd">
+<td>Results and varargs</td>
+<td><code>lr_ret_array</code>, <code>lr_ret_spread</code>, <code>lr_call_ext</code>, <code>lr_va_get</code></td>
+<td>temporary arrays with less obvious owners</td>
+</tr>
+<tr class="even">
+<td>Error sites</td>
+<td><code>store ptr @sN, ptr @lr_site</code> inside loops</td>
+<td>error paths can hide skipped cleanup</td>
+</tr>
+<tr class="odd">
+<td>Global retention</td>
+<td><code>lr_getglobal_c</code>, <code>lr_setglobal_c</code>, module registration</td>
+<td>objects live past the local scope</td>
+</tr>
+<tr class="even">
+<td>Coroutines</td>
+<td>create/resume/yield plus allocation in loops</td>
+<td>lifetime crosses a suspend boundary</td>
+</tr>
+<tr class="odd">
+<td>Deterministic evidence</td>
+<td>normalized ASan/LSan/Valgrind/growth results</td>
+<td>labels, not guesses</td>
+</tr>
+</tbody>
+</table>
+<p>Ground truth would come only from sanitizer findings, LSan/Valgrind findings, and growth-check failures. Training splits would happen by whole workload, not by individual site. Otherwise the same program leaks into both training and test sets and the model learns the workload instead of the risk.</p>
+</section>
+<section id="the-model-shape-i-would-try-first" class="level3">
+<h3 class="anchored" data-anchor-id="the-model-shape-i-would-try-first">The model shape I would try first</h3>
+<p>Start small:</p>
+<ol type="1">
+<li>regularized logistic regression;</li>
+<li>a small gradient-boosted tree model only if labels justify it;</li>
+<li>a versioned artifact with schema, feature digest, compiler/runtime digests, and calibration data.</li>
+</ol>
+<p>The artifact has to be small enough to inspect and old enough to expire. A model/schema/digest mismatch is not a warning to ignore. It is a failure to use.</p>
+</section>
+<section id="the-interface-would-be-opt-in" class="level3">
+<h3 class="anchored" data-anchor-id="the-interface-would-be-opt-in">The interface would be opt-in</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mode</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>off</code></td>
+<td>default; no report, no behavior change</td>
+</tr>
+<tr class="even">
+<td><code>rank</code></td>
+<td>write a JSON report; never gate CI</td>
+</tr>
+<tr class="odd">
+<td><code>strict</code></td>
+<td>run extra deterministic checks and fail on missing/stale evidence</td>
+</tr>
+</tbody>
+</table>
+<p><code>strict</code> does not mean “the model approves this build”. It means “ask the deterministic tools more questions, and fail closed if their evidence is not there”. Any finding still fails regardless of score.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/memory-decision-boundary.svg" class="img-fluid figure-img"></p>
+<figcaption>A score changes order, not truth</figcaption>
+</figure>
+</div>
+<p>The report language would be just as constrained as the code:</p>
+<pre class="text"><code>Suspicious allocation site
+├── deterministic finding?  -&gt; fail, regardless of score
+├── evidence stale/missing? -&gt; fail closed in strict mode
+├── enough evidence?        -&gt; rank for review
+└── no finding, weak rank   -&gt; still not "safe"; just not next in line</code></pre>
+<p>I do not want the words “safe” or “approved” in that report. “Ranked for review” and “needs deterministic follow-up” are slower to read, but they do not make a promise the tool cannot keep.</p>
+<hr>
+</section>
+</section>
+<section id="why-let-ml-near-this-at-all" class="level2">
+<h2 class="anchored" data-anchor-id="why-let-ml-near-this-at-all">Why let ML near this at all</h2>
+<p>Because ranking is not judging.</p>
+<p>A deterministic leak harness can tell me that a workload grew across repeated runs. LSan can tell me a pointer was definitely leaked. Valgrind can tell me about invalid access and leak classes. What they do not give me is a cheap, stable ordering of hundreds of sites in a large generated program.</p>
+<p>A model could make that ordering less arbitrary. The cost of a false positive is that a human looks at a site. The cost of a false negative is that we do not run the next check on that site, while the deterministic tools still run later. The cost of a false <em>safe claim</em> is unacceptable, so that output is not in the vocabulary.</p>
+<p>That is the difference between an advisor and an authority.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/advisor-learning-loop.svg" class="img-fluid figure-img"></p>
+<figcaption>The learning loop is about trust, not larger models</figcaption>
+</figure>
+</div>
+<hr>
+</section>
+<section id="what-the-learning-was" class="level2">
+<h2 class="anchored" data-anchor-id="what-the-learning-was">What the learning was</h2>
+<p>The biggest lesson is that an advisor is most useful when its power is tiny.</p>
+<p>The shipped advisor changes one optional probe. It has fixed thresholds, a versioned profile, source-line ids, and a canonical fallback. It cannot touch metatables, coercion, errors, Lua 5.1 versus 5.4 number rules, multiple returns, varargs, or the emitted IR when disabled. Because its blast radius is small, I can trust what it does.</p>
+<p>The designed memory advisor is even more constrained on paper. It would rank work for humans and deterministic tools. It would not train inside the build, change codegen, remove guards, alter the ABI or layout, become a raw-log model, or approve a release. I have not written it because the labels are not good enough yet. That is a feature of the plan, not a delay in the marketing.</p>
+<p>Plain Lua stays the contract through all of this. No pragmas, typed arrays, <code>ffi</code>, special calling conventions, or “write Lua the way the compiler likes”. If a fast path cannot keep that contract, it does not ship.</p>
+<p>So when I say advisor, I mean a tool that says one of three things:</p>
+<ul>
+<li>“this optional shortcut did not pay for itself; use the canonical helper”;</li>
+<li>“this site is worth checking next”;</li>
+<li>“I do not know”.</li>
+</ul>
+<p>I do not mean “trust me”.</p>
+<hr>
+<p>For the measurements that made the threshold meaningful, see <a href="../stability-over-bragging-rights/">Stability Over Bragging Rights</a>. For the guard machinery around it, see <a href="../dynamic-values-without-pragmas/">Making Dynamic Lua Values Fast Without Asking Programmers to Help</a>. For the leak lanes and the trace that changed the draw-call plan, see <a href="../draw-calls-and-memory-boundaries/">Draw-Call Detective Work and the Memory Safety Boundary</a>.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>devlog</category>
+  <category>programming</category>
+  <category>compilers</category>
+  <category>ml</category>
+  <guid>https://flushwhy.github.io/posts/advisors-and-what-they-learned/</guid>
   <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
 </item>
 <item>
