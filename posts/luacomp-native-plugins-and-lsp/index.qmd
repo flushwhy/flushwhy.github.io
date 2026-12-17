@@ -1,0 +1,338 @@
+---
+title: "Why LuaComp Plugins Are Linked, Not Loaded"
+date: "2026-12-17"
+description: "Build-time C plugins, Lua-visible APIs, and why exported symbols are the wrong source of editor intelligence."
+categories: [devlog, programming, compilers]
+format:
+  html:
+    code-fold: true
+---
+
+LuaComp compiles Lua into a native executable. That makes the plugin question interesting: if Lua code needs a native library, what is the cleanest way to make that library part of the program?
+
+There are two very different answers.
+
+One is the classic plugin route: ship a `.dll`, `.so`, or `.a`, discover it at runtime, load it, find exported C symbols, and call into them.
+
+The other is the compiler route: hand the plugin source to `luacomp build`, compile it with the runtime headers, link it into the executable, and let the plugin publish a normal Lua table at startup.
+
+I chose the second one.
+
+> **Short version:** a LuaComp plugin is not a runtime-loaded module. It is build-time native code with a small startup hook. The Lua API is whatever the plugin registers into Lua, not whatever symbols happen to be exported from a binary.
+
+::: {.callout-note}
+## The editor part follows from the same idea
+
+For VS Code completion and Lua Language Server support, I would not scan `.dll`/`.so`/`.a` exports. Exported C symbols do not contain the Lua name, argument types, return types, or table structure. A small Lua definition sidecar is a better contract.
+:::
+
+## The build-time shape
+
+The current plugin path is deliberately simple:
+
+```bash
+luacomp build game.lua --plugin audio_glue.c --plugin steamaudio.lib -o game
+```
+
+A `.c` plugin is compiled against the extracted runtime headers. Other files are treated as link inputs. The final executable contains the runtime, the generated program, and the plugin objects/libraries.
+
+```{mermaid}
+flowchart LR
+    A["Lua source"] --> B["Parser + resolver + inference"]
+    B --> C["LLVM IR"]
+    C --> D["clang + lld"]
+
+    P["plugin.c"] --> Q["compile with lr.h / lr_plugin.h"]
+    Q --> D
+    L[".a / .lib / .o / .dll / .so"] --> D
+
+    D --> E["single native executable"]
+    E --> F["user Lua runs"]
+```
+
+This is not a plugin *loader*. It is a plugin *hook*.
+
+The executable is fixed when it is built. There is no plugin search path, no `LoadLibrary`, no `dlopen`, no runtime symbol lookup, and no "drop a DLL next to the game to add a feature" behavior.
+
+That sounds less flexible. It is also much easier to reason about.
+
+## What a plugin actually exports to Lua
+
+The C side does not export a function directly as a Lua global. It registers native functions into a Lua table, then publishes that table.
+
+```c
+#include "lr.h"
+#include "lr_plugin.h"
+
+static int64_t counter;
+
+NATIVE(p_add) {
+  int64_t x = lr_checkint(a, n, 0, "add");
+  int64_t y = lr_checkint(a, n, 1, "add");
+  return ret1(NUMI(x + y));
+}
+
+NATIVE(p_bump) {
+  counter++;
+  return ret1(NUMI(counter));
+}
+
+static void plug_open(void) {
+  Table *t = table_new(0, 4);
+  lib_register(t, "add", p_add);
+  lib_register(t, "bump", p_bump);
+
+  Value v = tab_v(t);
+  table_setstr(lr_G, str_cstr("testplug"), &v);
+}
+
+LR_PLUGIN(plug_open)
+```
+
+Then Lua sees a normal global table:
+
+```lua
+print(testplug.add(2, 3))  -- 5
+print(testplug.bump())     -- 1
+print(testplug.bump())     -- 2
+```
+
+The important detail is the split:
+
+| Layer | What it knows |
+|:---|:---|
+| OS linker | C symbols and object files |
+| `LR_PLUGIN` | a startup callback |
+| `lib_register` | a Lua-visible name and a native callback |
+| Lua runtime | tables, values, calls, metatables |
+| Editor/LSP | only what I tell it through definitions |
+
+The OS export table and the Lua API are not the same thing.
+
+```{mermaid}
+flowchart TD
+    A["p_add C function"] --> B["lib_register t.add p_add"]
+    B --> C["Lua table field: testplug.add"]
+    C --> D["Lua call: testplug.add(2, 3)"]
+
+    E["exported symbol: p_add"] -.-> F["linker / dynamic loader view"]
+    F -.->|"not the Lua API"| D
+```
+
+That dotted line is the trap. A binary export viewer can show `p_add`. It cannot show that Lua calls it as `testplug.add`, or that it takes two integers and returns one.
+
+## Startup order is boring on purpose
+
+At program start, LuaComp initializes the runtime, opens its standard libraries, then calls each plugin's `open` function before the user's Lua chunk runs.
+
+```{mermaid}
+sequenceDiagram
+    participant EXE as executable
+    participant RT as LuaComp runtime
+    participant PL as plugins
+    participant LU as user Lua
+
+    EXE->>RT: gc_init / lr_init
+    EXE->>RT: open base, string, table, math, os/io, coroutine
+    EXE->>PL: LR_PLUGIN open callbacks
+    PL->>RT: create tables, lib_register, publish globals
+    EXE->>LU: run main Lua chunk
+    LU->>PL: testplug.add(...) through registered callback
+```
+
+This ordering is the whole integration contract. No reflection, no registry scanning at runtime, no lazy symbol binding.
+
+If the plugin API is broken, the failure is visible early.
+
+## Why not runtime `.dll` / `.so` loading?
+
+Runtime loading is not free. It changes the shape of the program.
+
+| Concern | Build-time linked plugin | Runtime-loaded plugin |
+|:---|:---|:---|
+| Failure timing | build or startup | potentially deep into runtime |
+| ABI drift | caught by compiler/linker | can fail at load/call time |
+| Deployment | one executable (or explicit link inputs) | plugin files must travel with app |
+| Symbol discovery | not needed | loader/platform-specific |
+| API discovery | explicit Lua registration | exported symbols don't describe Lua API |
+| Debugging | ordinary native symbols | loader paths, visibility, load order |
+| Reproducibility | build inputs are hashed | runtime environment changes behavior |
+
+For a compiler that produces a standalone program, this is a good trade. The executable is the artifact. If a plugin is part of the program, compile it into the program.
+
+::: {.callout-warning}
+## Link-time libraries are still useful
+
+The build does not reject `.a`, `.lib`, `.o`, `.dll`, or `.so`. They are passed to the linker.
+
+The distinction is:
+
+- they are **link inputs**, not runtime-discovered modules;
+- they do **not** automatically become Lua-callable;
+- the plugin still has to publish a Lua table through `lib_register` and a startup callback.
+
+So a vendor SDK can arrive as a static library, but the Lua-facing surface still needs an explicit C glue layer.
+:::
+
+## The cache matters too
+
+A compiler cache is only correct if all build inputs are part of the key. Plugin paths and contents are folded into the executable cache key, so changing a plugin does not accidentally reuse a plugin-less or stale executable.
+
+```{mermaid}
+flowchart LR
+    A["Lua IR digest"] --> K["exe cache key"]
+    B["compiler version"] --> K
+    C["runtime digest"] --> K
+    D["flags / dialect / advisor / profile"] --> K
+    E["plugin path + content digests"] --> K
+    K --> H["cached executable or fresh link"]
+```
+
+This is another reason build-time plugins fit the project. The build graph knows about them. A runtime-loaded plugin is invisible to that cache and can silently change program behavior without changing the compiled artifact.
+
+## The API is the Lua table, not the exported function
+
+This becomes even more obvious when I ask: how do I give VS Code completion for plugin functions?
+
+The bad idea is to scan a `.dll`/`.so`/`.a` and generate Lua stubs from exported symbols.
+
+Why it is bad:
+
+1. **The exported symbol name is not the Lua name.** `p_add` may be exposed as `testplug.add`.
+2. **The C signature is erased.** Native callbacks receive a stack-like `Value *a, int n`; the real argument types live in `lr_checkint` calls or documentation.
+3. **Registration is code.** A plugin can rename fields, nest tables, conditionally register functions, publish multiple globals, or mutate existing tables.
+4. **Static libraries are worse.** A `.a` has no "runtime export" surface at all.
+5. **Platform formats disagree.** ELF, PE, Mach-O, and archive formats each need their own parser and normalizer.
+6. **It would lie confidently.** Completion is worse when it is wrong than when it is absent.
+
+The Lua-visible API is a semantic layer above the binary. I should describe that layer directly.
+
+```{mermaid}
+flowchart TD
+    A["Binary export list"] --> X["p_add, p_bump, lr_plugin_..."]
+    B["Runtime registration"] --> Y["testplug.add, testplug.bump"]
+    C["Sidecar definition"] --> Z["testplug.add(x: integer, y: integer): integer"]
+
+    X -. low truth .-> Y
+    Y --> Z
+
+    style X fill:#f8f5ec,stroke:#7a5200
+    style Y fill:#f0f5fa,stroke:#3186ff
+    style Z fill:#eef6f0,stroke:#008052
+```
+
+## Sidecar definitions: the boring correct answer
+
+A plugin should ship a small Lua definition file beside the C source:
+
+```text
+audio_glue.c
+audio_glue.d.lua
+```
+
+The `.d.lua` file is not executed. It is a Lua Language Server meta file:
+
+```lua
+---@meta
+
+---@class TestPlug
+---@field add fun(x: integer, y: integer): integer
+---@field bump fun(): integer
+
+---@type TestPlug
+testplug = nil
+```
+
+For a richer SDK:
+
+```lua
+---@meta
+
+---@class SteamAudioHandle
+---@field id integer
+
+---@class SteamAudio
+---@field create fun(scene: string): SteamAudioHandle
+---@field simulate fun(handle: SteamAudioHandle, frames: integer): boolean
+---@field release fun(handle: SteamAudioHandle)
+
+---@type SteamAudio
+steamaudio = nil
+```
+
+LuaLS already has the right primitives for this:
+
+- `---@meta` marks the file as definitions rather than executable program code.
+- `---@class` plus `---@field` describes a table API.
+- `.luarc.json` can include a generated directory through `workspace.library`.
+
+So the build helper only needs to gather sidecars and produce one stable generated file.
+
+```{mermaid}
+flowchart LR
+    A["--plugin myplug.c"] --> B["find myplug.d.lua"]
+    C["--plugin vendor.lib"] --> D["find vendor.d.lua"]
+    B --> E["concatenate definitions"]
+    D --> E
+    E --> F[".luacomp/lsp/plugins.lua"]
+    F --> G[".luarc.json workspace.library"]
+    G --> H["VS Code completion + hover"]
+```
+
+Use a project-local generated path, not the OS temp directory. The editor needs a stable file path it can index.
+
+## What the generated file gives us
+
+| Feature | From binary exports | From sidecar definitions |
+|:---|:---:|:---:|
+| Correct Lua name | sometimes | yes |
+| Parameter names | no | yes |
+| Parameter types | no | yes |
+| Return types | no | yes |
+| Nested table types | no | yes |
+| Hover docs | no | yes |
+| Portable across platforms | no | yes |
+| Extra build complexity | high | low |
+
+The sidecar is a contract. It can drift from the C code, but that is a normal API-documentation problem with a normal solution: test it.
+
+A small integration test can execute the built program and assert that the plugin table has the functions the sidecar claims. That is much cheaper than reverse-engineering every binary format.
+
+## Why this is the right amount of machinery
+
+The tempting design is a universal native-module system: load any shared library, reflect its API, generate Lua bindings, generate editor metadata, and handle every platform.
+
+That is a bigger project, and it would weaken the main property I want: a LuaComp program is a deterministic artifact built from known inputs.
+
+The smaller design is:
+
+```text
+C glue source
+  -> compiled at build time
+  -> registered through LR_PLUGIN
+  -> exposed as a Lua table
+  -> described by a .d.lua sidecar
+  -> surfaced to the editor through generated LuaLS metadata
+```
+
+Every piece has one job.
+
+::: {.callout-tip}
+## The principle
+
+Do not make the binary export table answer questions it was never designed to answer. If the Lua API is a table, describe the table.
+:::
+
+## Final shape
+
+The design I want is:
+
+- **Plugins are build inputs**, not runtime discoveries.
+- **Lua-visible functions are registered**, not inferred from exported C symbols.
+- **Native libraries can be linked**, but they still need C glue to become Lua APIs.
+- **Editor metadata comes from Lua definition files**, not binary reflection.
+- **Generated LSP files live in the workspace**, so VS Code can index them reliably.
+
+This keeps the compiler honest, the runtime simple, the executable reproducible, and the editor experience useful.
+
+It is not the most flexible plugin system possible. It is the smallest one that matches what LuaComp actually is: a compiler from Lua source to a native program.
