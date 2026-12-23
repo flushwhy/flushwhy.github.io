@@ -1,0 +1,203 @@
+---
+title: "The Field Probe, Measured on Real Hardware"
+date: "2026-12-23"
+description: "Seventeen loop-amplified workloads, three modes, zero output mismatches. The inline string probe wins big on monomorphic writes and loses on a read I expected to win."
+categories: [devlog, programming, compilers, benchmarks]
+format:
+  html:
+    code-fold: true
+---
+
+I wrote an optional inline string-field probe for LuaComp and then spent more
+time trying to measure it honestly than writing it.
+
+The short version: on this machine, it makes hot monomorphic writes and
+struct-like reads 27% to 65% faster, does roughly nothing on polymorphic and
+metatable-heavy code, and loses on a monomorphic read where I expected a win.
+Across all 17 workloads the median on/off ratio is 0.9963 and the geometric
+mean is 0.8255. Those two numbers disagree because most workloads sit in noise
+and a small group of hit-heavy ones move a lot.
+
+I am not going to turn that into "the probe is 17% faster". That would be the
+wrong summary.
+
+---
+
+## Why the first matrix was useless
+
+The earlier smoke matrix ran the existing `tests/programs` and
+`tests/programs51` suites with `--field-probe profile|on|off` and 7 runs each.
+It gave 75 workloads, 225 rows, and zero SHA-256 output mismatches. It also
+gave a lot of 18–30 ms medians with 120–180 ms max outliers.
+
+At that scale, process spawn and OS scheduling are the measurement. The matrix
+said `on` was 0.34% faster by geomean and called it a wash. That was the right
+call for those programs, but it could not tell me whether the probe pays off on
+a tight loop that actually stays hot for a second.
+
+So I built `tests/bench_field_probe/`: 17 self-contained Lua workloads amplified
+to run roughly 300–1,000 ms each. One unrecorded warmup plus 7 timed runs per
+mode, with median, IQR, min, max, build time, exit code, and a SHA-256 hash of
+stdout+stderr. All 51 rows matched across `profile`, `on`, and `off`. Zero
+parity mismatches is the gate that makes any of the timing numbers worth
+looking at.
+
+`profile` emits the guard counters; `on` keeps the inline probe without
+counters; `off` skips the optional probe and goes straight to canonical
+`lr_index`. The profile/on geomean ratio is 0.9976, so counting the guard is
+not what is skewing the comparison.
+
+---
+
+## What I actually measured
+
+| workload | category | ON ms | OFF ms | profile ms | ON vs OFF | IQR ON / OFF |
+|:---|:---|---:|---:|---:|---:|---:|
+| `mono_write_hot` | monomorphic | 291.36 | 836.03 | 290.16 | +65.15% | 1.35 / 12.53 |
+| `field_call_scalars_loop` | monomorphic | 257.76 | 655.47 | 256.62 | +60.68% | 4.05 / 97.34 |
+| `mono_struct_readwrite` | monomorphic | 236.87 | 559.13 | 236.25 | +57.64% | 1.81 / 2.66 |
+| `method_dispatch_hot` | monomorphic | 256.21 | 352.97 | 252.58 | +27.41% | 2.50 / 5.30 |
+| `mixed_80hit_20miss` | mixed | 569.62 | 740.78 | 565.13 | +23.11% | 4.29 / 3.21 |
+| `mixed_50_50` | mixed | 634.02 | 668.81 | 628.79 | +5.20% | 9.57 / 13.37 |
+| `control_closure_accum` | control | 238.40 | 240.44 | 240.50 | +0.85% | 1.72 / 1.77 |
+| `control_string_ops` | control | 586.57 | 588.83 | 572.39 | +0.38% | 22.45 / 18.02 |
+| `control_numeric_loop` | control | 431.48 | 433.08 | 433.37 | +0.37% | 2.35 / 6.78 |
+| `poly2_alternating` | polymorphic | 379.80 | 377.46 | 379.69 | -0.62% | 2.39 / 3.51 |
+| `meta_index_function` | metatable | 196.52 | 195.07 | 197.69 | -0.74% | 24.50 / 1.28 |
+| `poly4_rotating` | polymorphic | 331.09 | 328.13 | 328.59 | -0.90% | 2.33 / 2.96 |
+| `meta_index_table` | metatable | 219.38 | 217.26 | 219.64 | -0.98% | 2.76 / 2.97 |
+| `mixed_20hit_80miss` | mixed | 169.26 | 165.72 | 172.31 | -2.14% | 4.96 / 1.21 |
+| `control_gc_alloc` | control | 321.06 | 308.14 | 307.31 | -4.19% | 12.82 / 4.52 |
+| `mono_read_hot` | monomorphic | 575.98 | 547.13 | 573.83 | -5.27% | 2.88 / 9.78 |
+| `mega_miss_changing_shape` | polymorphic | 700.35 | 638.65 | 730.80 | -9.66% | 80.89 / 17.98 |
+
+Positive means `on` was faster. Sums across the 17 workloads: 6395.7 ms on,
+7853.1 ms off, 6385.6 ms profile. Median on/off ratio 0.9963 (+0.37% on
+faster); geomean 0.8255 (+17.45% on faster). The median barely moves because
+half the list is a coin flip within noise. The geomean moves because five
+monomorphic and high-hit mixed workloads are much faster with the probe left in.
+
+The interactive panel below uses only the measured numbers above. Hover for
+exact medians and IQRs, filter by category, snap the hit-rate slider to the
+four real anchors, swap dumbbell pairs, and rotate the 3D projection.
+
+<div class="fw-bench-frame" style="margin:1.5rem 0;">
+  <iframe id="fw-bench-iframe" src="bench.html" title="Interactive field-probe benchmark explorer" loading="lazy" style="width:100%;border:0;display:block;min-height:1800px;"></iframe>
+</div>
+<script>
+(function () {
+  var f = document.getElementById('fw-bench-iframe');
+  function setHeight(h) {
+    if (h && h > 400) f.style.height = (h + 8) + 'px';
+  }
+  window.addEventListener('message', function (e) {
+    if (e.data && e.data.type === 'fw-bench-height') setHeight(e.data.height);
+  });
+  f.addEventListener('load', function () {
+    try {
+      var doc = f.contentDocument;
+      if (doc && doc.documentElement) setHeight(doc.documentElement.scrollHeight);
+    } catch (err) { /* cross-origin fallback: keep min-height */ }
+  });
+})();
+</script>
+
+---
+
+## The split is hit rate and shape stability
+
+The four biggest wins are all monomorphic: `mono_write_hot` (+65.15%),
+`field_call_scalars_loop` (+60.68%), `mono_struct_readwrite` (+57.64%), and
+`method_dispatch_hot` (+27.41%). These are the cases the inline probe was built
+for. One table shape, stable string keys, repeated access to the same fields.
+The pointer-identity check hits and skips the canonical lookup.
+
+The mixed workloads follow the same gradient, with a caveat.
+`mixed_80hit_20miss` is +23.11%, `mixed_50_50` is +5.20%, and
+`mixed_20hit_80miss` is -2.14%. That ordering is what a hit-rate story predicts.
+It is not a clean controlled sweep: those programs differ in loop structure and
+absolute work, not just the ratio, so I would not fit a line through them.
+The simulator above snaps to the four measured anchors instead of inventing
+points between them.
+
+On the other side, `poly2_alternating` (-0.62%), `poly4_rotating` (-0.90%),
+`meta_index_function` (-0.74%), and `meta_index_table` (-0.98%) are all within
+1% of zero. Two shapes alternating on one read site, or a metatable `__index`
+fallback, is enough to erase the win. That is the designed boundary: the probe
+never removes a guard, it only skips an optional shortcut, and `lr_index`
+still owns all Lua semantics. When the shortcut does not pay for itself, the
+best it can do is stop being a win.
+
+`mega_miss_changing_shape` (-9.66%) is the clearest loss, and its spread is
+the interesting part: IQR 80.89 ms on, 17.98 ms off, 94.71 ms profile. It
+creates a table, probes a missing key, adds the key, probes it, then deletes it
+again, twice per iteration over 2,000,000 iterations. Changing shape and
+frequent miss/invalidate churn is the worst case for an inline cache, and the
+run-to-run IQR says so loudly.
+
+`field_call_scalars_loop` is the opposite: +60.68% with IQR 4.05 ms on versus
+97.34 ms off. Same kind of contrast, other direction. Putting those two side by
+side in the dumbbell is the honest picture of the trade-off.
+
+The four controls (`control_numeric_loop` +0.37%, `control_closure_accum`
++0.85%, `control_string_ops` +0.38%, `control_gc_alloc` -4.19%) are basically
+flat, which is what I want from code that does no string-field probing.
+`control_gc_alloc` creating and discarding tables sits a few percent below
+zero, consistent with allocation and GC noise rather than a probe effect.
+
+---
+
+## The `mono_read_hot` surprise
+
+`mono_read_hot` is the workload I would have bet on. One table, one numeric
+field, one read per iteration, same shape from start to finish. It is as
+monomorphic as `mono_write_hot`.
+
+It came in at 575.98 ms on versus 547.13 ms off: **-5.27%**, with tight IQRs
+(2.88 ms on, 9.78 ms off). That is not a noise-level tie. It is a small,
+repeatable loss in the family where I expected the biggest win.
+
+I do not have a clean root-cause story for it yet. A read-only loop compiling
+to a different instruction shape, branch prediction, code layout, or simply
+paying for a probe check whose result is already obvious to the hardware are
+all plausible. Guessing which one would be easier than measuring it, and
+guessing is exactly what this benchmark suite was supposed to stop.
+
+This is why real measurements beat synthetic assumptions. If I had trained a
+rule from "monomorphic means the fast path helps", `mono_read_hot` would have
+been labeled wrong. The honest taxonomy right now is narrower: hot monomorphic
+*writes*, scalar struct read/write mixes, and hot method dispatch win; a plain
+read-only hot loop does not, at least on this machine. I am keeping that
+anomaly visible instead of smoothing it into the average.
+
+That matters more now that there is a profile-driven advisor in the compiler.
+The Stage 7 rule only skips an optional probe when >95% of samples at a site
+fall back, and I wrote about that boundary in
+[What the Advisors Are Actually Doing](../advisors-and-what-they-learned/).
+These numbers say the hit side of that decision is not automatically a win
+either. A profile of guard outcomes tells you where the shortcut runs; it does
+not tell you whether running it was worth the instructions.
+
+---
+
+## What I am not claiming
+
+One Windows machine, 7 timed runs per mode, median and IQR only. That is
+enough to separate a 60% win from noise, not enough to prove a 2% difference is
+real. `mono_write_hot` landed at 291.36 ms median, just under the 300 ms floor
+I aimed for; the rest sit between 196.52 ms and 836.03 ms. `meta_index_function`
+at 196.52 ms is also under the target, so treat its -0.74% as noise rather than
+a finding.
+
+I am not retraining the advisor on this data, and I am not turning `--field-probe
+on` into a default. These workloads are deliberately synthetic loops amplified
+to expose the probe's behavior. They are not a game benchmark, and the earlier
+post on [guarded field-call passes](../draw-calls-and-memory-boundaries/) is a
+good reminder of how a believable micro-optimization can disappear inside a
+real program.
+
+The runner, the 17 workloads, and the research branch that carries them are
+where the measurements can be reproduced. The CSV stays out of git. The useful
+part of this log is not a headline speedup; it is that six workloads are more
+than 3% faster with the probe on, three are more than 3% slower, eight sit
+within ±3%, and the benchmark is now long enough to tell me which is which.

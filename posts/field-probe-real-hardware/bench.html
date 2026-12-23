@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field probe benchmark explorer</title>
+<style>
+  :root {
+    --cream: #f3eee3; --paper: #fbf8f1; --parchment: #e8e2d5;
+    --ink: #2e342d; --forest: #315b43; --rust: #b86648;
+    --muted: #77776d; --sand: #c8b9a3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: clamp(.75rem, 2.5vw, 1.25rem);
+    background: var(--cream); color: var(--ink);
+    font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .panel {
+    background: var(--paper); border: 1px solid rgba(49,91,67,.18);
+    border-radius: 18px; padding: clamp(1rem, 3vw, 1.5rem);
+    margin-bottom: 1.1rem;
+    box-shadow: 0 8px 24px rgba(47,53,43,.04), inset 0 1px 0 rgba(255,255,255,.8);
+  }
+  .panel:last-child { margin-bottom: 0; }
+  .eyebrow {
+    font: 600 11px/1.2 ui-monospace, "JetBrains Mono", Consolas, monospace;
+    letter-spacing: .12em; text-transform: uppercase; color: var(--rust);
+    margin: 0 0 .35rem;
+  }
+  h2 { margin: 0 0 .4rem; font: 700 clamp(1.15rem, 2.5vw, 1.45rem)/1.25 Georgia, serif; letter-spacing: -.02em; }
+  .lede { margin: 0 0 1rem; color: var(--muted); font-size: .9rem; }
+  .note { margin: .85rem 0 0; color: var(--muted); font-size: .82rem; }
+  .mono { font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+  .chip, .dim-btn, .legend-btn {
+    appearance: none; cursor: pointer; border: 1px solid rgba(49,91,67,.22);
+    background: var(--parchment); color: var(--ink); border-radius: 999px;
+    padding: .3rem .7rem; font: 600 .78rem/1.3 inherit;
+    transition: background .15s, border-color .15s, color .15s;
+  }
+  .chip:hover, .dim-btn:hover, .legend-btn:hover { border-color: var(--rust); }
+  .chip[aria-pressed="true"], .dim-btn[aria-pressed="true"] {
+    background: var(--forest); border-color: var(--forest); color: var(--paper);
+  }
+  .legend-btn[aria-pressed="false"] { opacity: .4; text-decoration: line-through; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+  .toolbar-label { font-size: .78rem; color: var(--muted); margin-right: .15rem; }
+  .divider { width: 1px; height: 20px; background: var(--sand); margin: 0 .25rem; }
+  .tooltip {
+    position: fixed; z-index: 99; pointer-events: none; display: none;
+    max-width: 275px; background: var(--ink); color: var(--paper);
+    border: 1px solid rgba(200,185,163,.4); border-radius: 10px;
+    padding: .6rem .75rem; font-size: .78rem; line-height: 1.55;
+    box-shadow: 0 10px 28px rgba(30,35,29,.22);
+  }
+  .tooltip b { color: #f3eee3; }
+  .tooltip .t-name { display: block; font-weight: 700; margin-bottom: .2rem; }
+  .tooltip .t-row { display: flex; justify-content: space-between; gap: .8rem; }
+  .tooltip .t-cat { color: #d8cbb4; font-size: .73rem; }
+
+  /* 01 diverging bars */
+  .axis-head {
+    display: grid; grid-template-columns: minmax(120px, 200px) 1fr 56px;
+    gap: .6rem; font-size: .72rem; color: var(--muted);
+    padding-bottom: .35rem; border-bottom: 1px solid var(--sand);
+  }
+  .axis-scale { position: relative; height: 1.2rem; }
+  .axis-scale span { position: absolute; transform: translateX(-50%); }
+  .rows { position: relative; }
+  .bar-row {
+    display: grid; grid-template-columns: minmax(120px, 200px) 1fr 56px;
+    gap: .6rem; align-items: center; width: 100%; text-align: left;
+    background: transparent; border: 0; border-bottom: 1px solid rgba(200,185,163,.35);
+    padding: .36rem .15rem; cursor: default; color: var(--ink); font: inherit;
+  }
+  .bar-row:hover, .bar-row:focus-visible { background: rgba(232,226,213,.7); outline: none; }
+  .bar-name { font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-track { position: relative; height: 18px; background: rgba(232,226,213,.55); border-radius: 5px; overflow: hidden; }
+  .bar-zero { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink); opacity: .55; }
+  .bar-fill { position: absolute; top: 3px; bottom: 3px; border-radius: 3px; }
+  .bar-fill.on { background: var(--forest); }
+  .bar-fill.off { background: var(--rust); }
+  .bar-val {
+    text-align: right; font: 600 .72rem/1 ui-monospace, Consolas, monospace;
+    color: var(--ink); white-space: nowrap;
+  }
+  .bar-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .8rem; font-size: .78rem; color: var(--muted); }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: .35rem; }
+
+  /* 02 hit-rate simulator */
+  .sim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+  input[type="range"] { width: 100%; accent-color: var(--forest); cursor: pointer; }
+  .ticks { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); margin-top: .2rem; }
+  .sim-card {
+    background: var(--parchment); border: 1px solid rgba(49,91,67,.14);
+    border-radius: 12px; padding: .85rem 1rem;
+  }
+  .sim-card h3 { margin: 0 0 .15rem; font: 700 1rem/1.3 Georgia, serif; }
+  .sim-sub { font-size: .78rem; color: var(--muted); margin: 0 0 .7rem; }
+  .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .7rem 0; }
+  .stat { background: var(--paper); border-radius: 8px; padding: .5rem .6rem; border: 1px solid rgba(200,185,163,.55); }
+  .stat .k { display: block; font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .stat .v { font: 700 1rem/1.3 ui-monospace, Consolas, monospace; }
+  .sim-bars { display: flex; flex-direction: column; gap: .35rem; margin-top: .6rem; }
+  .sim-bar-line { display: grid; grid-template-columns: 42px 1fr 62px; gap: .45rem; align-items: center; font-size: .74rem; }
+  .sim-bar-bg { background: rgba(200,185,163,.35); border-radius: 4px; height: 12px; }
+  .sim-bar-fill { height: 12px; border-radius: 4px; }
+  svg scatter { display: block; width: 100%; height: auto; }
+
+  /* 03 dumbbell */
+  select {
+    font: inherit; font-size: .82rem; background: var(--parchment);
+    color: var(--ink); border: 1px solid rgba(49,91,67,.25); border-radius: 8px;
+    padding: .3rem .5rem; max-width: 100%;
+  }
+  .db-row { border-top: 1px solid rgba(200,185,163,.55); padding: .8rem 0 .5rem; }
+  .db-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; align-items: baseline; margin-bottom: .45rem; }
+  .db-title strong { font: 700 .95rem/1.3 Georgia, serif; }
+  .db-title span { font-size: .78rem; color: var(--muted); }
+  .db-track { position: relative; height: 96px; }
+  .db-svg { display: block; width: 100%; height: 96px; overflow: visible; }
+
+  /* 04 cluster */
+  .cluster-wrap { position: relative; }
+  canvas {
+    display: block; width: 100%; height: 420px; touch-action: none;
+    background: var(--parchment); border: 1px solid rgba(49,91,67,.14);
+    border-radius: 12px; cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+  .cluster-hint { font-size: .76rem; color: var(--muted); margin: .55rem 0 0; }
+  @media (max-width: 720px) {
+    .axis-head, .bar-row { grid-template-columns: minmax(96px, 128px) 1fr 50px; gap: .4rem; }
+    .bar-name { font-size: .72rem; }
+    .sim-grid { grid-template-columns: 1fr; }
+    canvas { height: 340px; }
+    .stat-row { grid-template-columns: repeat(3, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="tooltip" id="tip" role="tooltip"></div>
+
+<section class="panel" id="p-bars">
+  <p class="eyebrow">01 / diverging speedup</p>
+  <h2>Where ON wins, where OFF wins</h2>
+  <p class="lede">Positive = ON faster than OFF. Hover or focus a row for medians and IQRs. Filter by workload category.</p>
+  <div class="chips" id="bar-filters"></div>
+  <div class="axis-head">
+    <span>workload</span>
+    <div class="axis-scale" id="bar-scale"></div>
+  </div>
+  <div class="rows" id="bar-rows"></div>
+  <div class="bar-legend">
+    <span><i class="swatch" style="background:#315b43"></i>ON faster (forest)</span>
+    <span><i class="swatch" style="background:#b86648"></i>OFF faster (terracotta)</span>
+    <span>median runtime, 1 warmup + 7 timed runs per mode</span>
+  </div>
+</section>
+
+<section class="panel" id="p-sim">
+  <p class="eyebrow">02 / hit-rate simulator</p>
+  <h2>Four measured points, not a curve</h2>
+  <p class="lede">Slide across 0–100% hit rate. The readout snaps to the nearest real measurement; nothing between anchors is invented.</p>
+  <div class="sim-grid">
+    <div>
+      <label for="hit-slider" style="font-size:.82rem;font-weight:600;">String-field probe hit rate</label>
+      <input id="hit-slider" type="range" min="0" max="100" step="1" value="80">
+      <div class="ticks"><span>0% hit</span><span>20%</span><span>50%</span><span>80%</span><span>100% hit</span></div>
+      <div class="sim-card" id="sim-card"></div>
+      <p class="note">Anchors: <span class="mono">mixed_20hit_80miss</span> (20%), <span class="mono">mixed_50_50</span> (50%), <span class="mono">mixed_80hit_20miss</span> (80%), <span class="mono">mono_write_hot</span> (100% monomorphic writes). Same hit-rate label does not mean identical work per iteration — read these as four anchored data points, not a controlled sweep.</p>
+    </div>
+    <div>
+      <svg id="sim-scatter" viewBox="0 0 380 250" role="img" aria-label="Measured hit rate versus on-vs-off speedup at four anchor workloads"></svg>
+    </div>
+  </div>
+</section>
+
+<section class="panel" id="p-dumbbell">
+  <p class="eyebrow">03 / IQR dumbbell</p>
+  <h2>Clean win versus noisy loss</h2>
+  <p class="lede">Compare the spread behind the two most informative cases. Whiskers show median ± IQR/2 on a shared millisecond axis.</p>
+  <div class="toolbar">
+    <span class="toolbar-label">A</span><select id="db-a"></select>
+    <span class="toolbar-label">B</span><select id="db-b"></select>
+  </div>
+  <div id="db-content"></div>
+  <p class="note">The harness recorded median and IQR, not raw quartiles, so whiskers are centered on the median. This is a spread indicator, not a box plot.</p>
+</section>
+
+<section class="panel" id="p-cluster">
+  <p class="eyebrow">04 / workload clustering explorer</p>
+  <h2>One axis, two axes, or rotate the whole cloud</h2>
+  <p class="lede">X = ON vs OFF speedup %, Y = OFF median ms, Z = log10(max(IQR_on, IQR_off)) with a linear-IQR toggle. Toggle categories in the legend, drag to rotate in 3D.</p>
+  <div class="toolbar">
+    <span class="toolbar-label">projection</span>
+    <button class="dim-btn" data-dim="1" aria-pressed="false">1D</button>
+    <button class="dim-btn" data-dim="2" aria-pressed="false">2D</button>
+    <button class="dim-btn" data-dim="3" aria-pressed="true">3D</button>
+    <span class="divider"></span>
+    <span class="toolbar-label">Z scale</span>
+    <button class="iqr-btn" data-iqr="log" aria-pressed="true">log10(max IQR)</button>
+    <button class="iqr-btn" data-iqr="linear" aria-pressed="false">linear IQR</button>
+    <span class="divider"></span>
+    <button class="dim-btn" id="reset-view" aria-pressed="false">reset view</button>
+  </div>
+  <div class="chips" id="cluster-legend"></div>
+  <div class="cluster-wrap">
+    <canvas id="cluster-canvas" aria-label="Rotatable workload projection"></canvas>
+    <div class="tooltip" id="canvas-tip" role="tooltip"></div>
+  </div>
+  <p class="cluster-hint" id="cluster-hint">Drag to rotate yaw/pitch. Hover a dot for exact numbers. Translucent halos are visual category groupings, not statistical clusters.</p>
+</section>
+
+<script>
+(function () {
+  'use strict';
+  var DATA = [
+    {name:'mono_write_hot', cat:'monomorphic', on:291.36, off:836.03, prof:290.16, pct:65.15, iqrOn:1.35, iqrOff:12.53, iqrProf:1.31},
+    {name:'field_call_scalars_loop', cat:'monomorphic', on:257.76, off:655.47, prof:256.62, pct:60.68, iqrOn:4.05, iqrOff:97.34, iqrProf:2.67},
+    {name:'mono_struct_readwrite', cat:'monomorphic', on:236.87, off:559.13, prof:236.25, pct:57.64, iqrOn:1.81, iqrOff:2.66, iqrProf:0.32},
+    {name:'method_dispatch_hot', cat:'monomorphic', on:256.21, off:352.97, prof:252.58, pct:27.41, iqrOn:2.50, iqrOff:5.30, iqrProf:21.59},
+    {name:'mixed_80hit_20miss', cat:'mixed', on:569.62, off:740.78, prof:565.13, pct:23.11, iqrOn:4.29, iqrOff:3.21, iqrProf:4.31},
+    {name:'mixed_50_50', cat:'mixed', on:634.02, off:668.81, prof:628.79, pct:5.20, iqrOn:9.57, iqrOff:13.37, iqrProf:2.55},
+    {name:'control_closure_accum', cat:'control', on:238.40, off:240.44, prof:240.50, pct:0.85, iqrOn:1.72, iqrOff:1.77, iqrProf:2.12},
+    {name:'control_string_ops', cat:'control', on:586.57, off:588.83, prof:572.39, pct:0.38, iqrOn:22.45, iqrOff:18.02, iqrProf:23.15},
+    {name:'control_numeric_loop', cat:'control', on:431.48, off:433.08, prof:433.37, pct:0.37, iqrOn:2.35, iqrOff:6.78, iqrProf:1.15},
+    {name:'poly2_alternating', cat:'polymorphic', on:379.80, off:377.46, prof:379.69, pct:-0.62, iqrOn:2.39, iqrOff:3.51, iqrProf:2.21},
+    {name:'meta_index_function', cat:'metatable', on:196.52, off:195.07, prof:197.69, pct:-0.74, iqrOn:24.50, iqrOff:1.28, iqrProf:1.44},
+    {name:'poly4_rotating', cat:'polymorphic', on:331.09, off:328.13, prof:328.59, pct:-0.90, iqrOn:2.33, iqrOff:2.96, iqrProf:2.10},
+    {name:'meta_index_table', cat:'metatable', on:219.38, off:217.26, prof:219.64, pct:-0.98, iqrOn:2.76, iqrOff:2.97, iqrProf:2.29},
+    {name:'mixed_20hit_80miss', cat:'mixed', on:169.26, off:165.72, prof:172.31, pct:-2.14, iqrOn:4.96, iqrOff:1.21, iqrProf:15.11},
+    {name:'control_gc_alloc', cat:'control', on:321.06, off:308.14, prof:307.31, pct:-4.19, iqrOn:12.82, iqrOff:4.52, iqrProf:13.56},
+    {name:'mono_read_hot', cat:'monomorphic', on:575.98, off:547.13, prof:573.83, pct:-5.27, iqrOn:2.88, iqrOff:9.78, iqrProf:1.22},
+    {name:'mega_miss_changing_shape', cat:'polymorphic', on:700.35, off:638.65, prof:730.80, pct:-9.66, iqrOn:80.89, iqrOff:17.98, iqrProf:94.71}
+  ];
+  var CATS = {
+    monomorphic: '#315b43', mixed: '#b86648', polymorphic: '#7c6a4f',
+    metatable: '#6e7b5b', control: '#9a8d7a'
+  };
+  var CAT_ORDER = ['monomorphic','mixed','polymorphic','metatable','control'];
+  var tip = document.getElementById('tip');
+  var activeCats = {};
+  CAT_ORDER.forEach(function (c) { activeCats[c] = true; });
+
+  function showTip(html, x, y, el) {
+    tip.innerHTML = html;
+    tip.style.display = 'block';
+    var r = el.getBoundingClientRect();
+    var tx = x !== undefined ? x : r.left + r.width / 2;
+    var ty = y !== undefined ? y : r.top;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    var left = Math.max(8, Math.min(tx - w / 2, window.innerWidth - w - 8));
+    var top = ty - h - 12;
+    if (top < 8) top = Math.min(r.bottom + 10, window.innerHeight - h - 8);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+  function hideTip() { tip.style.display = 'none'; }
+  function detail(d) {
+    return '<span class="t-name">' + d.name + '</span>' +
+      '<span class="t-cat">' + d.cat + '</span>' +
+      '<div class="t-row"><span>ON median</span><span class="mono">' + d.on.toFixed(2) + ' ms · IQR ' + d.iqrOn.toFixed(2) + '</span></div>' +
+      '<div class="t-row"><span>OFF median</span><span class="mono">' + d.off.toFixed(2) + ' ms · IQR ' + d.iqrOff.toFixed(2) + '</span></div>' +
+      '<div class="t-row"><span>profile median</span><span class="mono">' + d.prof.toFixed(2) + ' ms · IQR ' + d.iqrProf.toFixed(2) + '</span></div>' +
+      '<div class="t-row"><span>ON vs OFF</span><span class="mono">' + (d.pct >= 0 ? '+' : '') + d.pct.toFixed(2) + '% ' + (d.pct >= 0 ? 'ON faster' : 'OFF faster') + '</span></div>' +
+      '<div class="t-row"><span>SHA-256 parity</span><span>all 3 modes matched</span></div>';
+  }
+
+  /* 01 Diverging bar chart */
+  var MINV = -15, MAXV = 70, ZERO = (0 - MINV) / (MAXV - MINV) * 100;
+  (function bars() {
+    var filters = document.getElementById('bar-filters');
+    var rows = document.getElementById('bar-rows');
+    var scale = document.getElementById('bar-scale');
+    [-10, 0, 20, 40, 60].forEach(function (v) {
+      var s = document.createElement('span');
+      s.textContent = (v > 0 ? '+' : '') + v + '%';
+      s.style.left = ((v - MINV) / (MAXV - MINV) * 100) + '%';
+      scale.appendChild(s);
+    });
+    var all = ['all'].concat(CAT_ORDER);
+    all.forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip';
+      b.textContent = c === 'all' ? 'all (' + DATA.length + ')' : c + ' (' + DATA.filter(function (d) { return d.cat === c; }).length + ')';
+      b.setAttribute('aria-pressed', c === 'all' ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        var isAll = c === 'all';
+        if (isAll) { CAT_ORDER.forEach(function (k) { activeCats[k] = true; }); }
+        else {
+          CAT_ORDER.forEach(function (k) { activeCats[k] = false; });
+          activeCats[c] = true;
+        }
+        Array.prototype.forEach.call(filters.children, function (ch, i) {
+          ch.setAttribute('aria-pressed', (isAll && i === 0) || (!isAll && all[i] === c) ? 'true' : 'false');
+        });
+        drawRows();
+        drawCluster();
+      });
+      filters.appendChild(b);
+    });
+    function drawRows() {
+      rows.innerHTML = '';
+      DATA.filter(function (d) { return activeCats[d.cat]; }).forEach(function (d) {
+        var btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'bar-row';
+        var pctPos = (d.pct - MINV) / (MAXV - MINV) * 100;
+        var left = Math.min(ZERO, pctPos), width = Math.abs(pctPos - ZERO);
+        btn.innerHTML = '<span class="bar-name">' + d.name + '</span>' +
+          '<span class="bar-track">' +
+            '<span class="bar-zero" style="left:' + ZERO + '%"></span>' +
+            '<span class="bar-fill ' + (d.pct >= 0 ? 'on' : 'off') + '" style="left:' + left + '%;width:' + width + '%"></span>' +
+          '</span>' +
+          '<span class="bar-val">' + (d.pct >= 0 ? '+' : '') + d.pct.toFixed(2) + '%</span>';
+        btn.addEventListener('mousemove', function (e) { showTip(detail(d), e.clientX, e.clientY, btn); });
+        btn.addEventListener('mouseleave', hideTip);
+        btn.addEventListener('focus', function () { showTip(detail(d), undefined, undefined, btn); });
+        btn.addEventListener('blur', hideTip);
+        rows.appendChild(btn);
+      });
+    }
+    drawRows();
+  })();
+
+  /* 02 Hit-rate simulator */
+  var ANCHORS = [
+    {hit:20, name:'mixed_20hit_80miss'},
+    {hit:50, name:'mixed_50_50'},
+    {hit:80, name:'mixed_80hit_20miss'},
+    {hit:100, name:'mono_write_hot'}
+  ].map(function (a) {
+    var d = DATA.filter(function (x) { return x.name === a.name; })[0];
+    return {hit:a.hit, d:d};
+  });
+  (function sim() {
+    var slider = document.getElementById('hit-slider');
+    var card = document.getElementById('sim-card');
+    var svg = document.getElementById('sim-scatter');
+    function nearest(v) {
+      return ANCHORS.reduce(function (best, a) {
+        return Math.abs(a.hit - v) < Math.abs(best.hit - v) ? a : best;
+      }, ANCHORS[0]);
+    }
+    function render() {
+      var a = nearest(Number(slider.value)), d = a.d;
+      var maxMs = 850;
+      card.innerHTML =
+        '<h3>' + d.name + '</h3>' +
+        '<p class="sim-sub">measured anchor at ' + a.hit + '% hit rate · ' + d.cat + '</p>' +
+        '<div class="stat-row">' +
+          '<div class="stat"><span class="k">ON</span><span class="v">' + d.on.toFixed(2) + '</span></div>' +
+          '<div class="stat"><span class="k">OFF</span><span class="v">' + d.off.toFixed(2) + '</span></div>' +
+          '<div class="stat"><span class="k">profile</span><span class="v">' + d.prof.toFixed(2) + '</span></div>' +
+        '</div>' +
+        '<div class="sim-bars">' +
+          '<div class="sim-bar-line"><span>ON</span><div class="sim-bar-bg"><div class="sim-bar-fill" style="width:' + (d.on / maxMs * 100) + '%;background:#315b43"></div></div><span class="mono">' + d.on.toFixed(1) + ' ms</span></div>' +
+          '<div class="sim-bar-line"><span>OFF</span><div class="sim-bar-bg"><div class="sim-bar-fill" style="width:' + (d.off / maxMs * 100) + '%;background:#b86648"></div></div><span class="mono">' + d.off.toFixed(1) + ' ms</span></div>' +
+        '</div>' +
+        '<p class="note">ON vs OFF <span class="mono">' + (d.pct >= 0 ? '+' : '') + d.pct.toFixed(2) + '%</span> · IQR ON ' + d.iqrOn.toFixed(2) + ' / OFF ' + d.iqrOff.toFixed(2) + ' ms</p>';
+      drawScatter(a);
+    }
+    function drawScatter(sel) {
+      var x0 = 46, x1 = 356, y0 = 24, y1 = 208;
+      var xf = function (h) { return x0 + h / 100 * (x1 - x0); };
+      var yf = function (p) { return y1 - (p + 15) / 85 * (y1 - y0); };
+      var out = '<rect x="0" y="0" width="380" height="250" fill="#e8e2d5" rx="10"/>' +
+        '<text x="46" y="16" font-size="11" fill="#77776d">measured ON vs OFF speedup (%) by hit rate</text>';
+      [0, 20, 40, 60, 80, 100].forEach(function (h) {
+        out += '<text x="' + xf(h) + '" y="228" font-size="10" fill="#77776d" text-anchor="middle">' + h + '%</text>';
+      });
+      [-10, 0, 20, 40, 60].forEach(function (p) {
+        out += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + yf(p) + '" y2="' + yf(p) + '" stroke="' + (p === 0 ? '#2e342d' : '#c8b9a3') + '" stroke-width="' + (p === 0 ? 1.3 : 1) + '"/>' +
+          '<text x="38" y="' + (yf(p) + 3) + '" font-size="10" fill="#77776d" text-anchor="end">' + (p > 0 ? '+' : '') + p + '</text>';
+      });
+      out += '<text x="200" y="244" font-size="10" fill="#77776d" text-anchor="middle">probe hit rate (measured anchors only)</text>';
+      ANCHORS.forEach(function (a) {
+        var cx = xf(a.hit), cy = yf(a.d.pct), isSel = a.hit === sel.hit;
+        out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (isSel ? 9 : 6) + '" fill="' + (a.d.pct >= 0 ? '#315b43' : '#b86648') + '" opacity="' + (isSel ? 1 : .65) + '" stroke="#fbf8f1" stroke-width="2"/>';
+        out += '<text x="' + cx + '" y="' + (cy - 13) + '" font-size="10" fill="#2e342d" text-anchor="middle" font-weight="' + (isSel ? 700 : 400) + '">' + (a.d.pct >= 0 ? '+' : '') + a.d.pct.toFixed(2) + '%</text>';
+        if (isSel) out += '<text x="' + cx + '" y="' + (cy + 22) + '" font-size="9" fill="#2e342d" text-anchor="middle">' + a.hit + '% hit</text>';
+      });
+      svg.innerHTML = out;
+    }
+    slider.addEventListener('input', render);
+    render();
+  })();
+
+  /* 03 IQR dumbbell */
+  (function dumbbell() {
+    var a = document.getElementById('db-a'), b = document.getElementById('db-b');
+    var content = document.getElementById('db-content');
+    DATA.forEach(function (d) {
+      [a, b].forEach(function (sel) {
+        var o = document.createElement('option');
+        o.value = d.name; o.textContent = d.name;
+        sel.appendChild(o);
+      });
+    });
+    a.value = 'field_call_scalars_loop';
+    b.value = 'mega_miss_changing_shape';
+    var MAXMS = 900;
+    function drawOne(d) {
+      var x = function (ms) { return ms / MAXMS * 600; };
+      var modes = [
+        {label:'ON', v:d.on, iqr:d.iqrOn, color:'#315b43'},
+        {label:'PROFILE', v:d.prof, iqr:d.iqrProf, color:'#6e7b5b'},
+        {label:'OFF', v:d.off, iqr:d.iqrOff, color:'#b86648'}
+      ];
+      var svg = '<svg class="db-svg" viewBox="0 0 600 96" preserveAspectRatio="none">';
+      [0, 300, 600, 900].forEach(function (t) {
+        svg += '<line x1="' + x(t) + '" x2="' + x(t) + '" y1="6" y2="82" stroke="#c8b9a3" stroke-width="1"/>';
+      });
+      svg += '<line x1="' + x(d.on) + '" x2="' + x(d.off) + '" y1="22" y2="22" stroke="#2e342d" stroke-width="1.4" stroke-dasharray="5 4"/>';
+      modes.forEach(function (m, i) {
+        var y = 22 + i * 27;
+        var lo = x(Math.max(0, m.v - m.iqr / 2));
+        var hi = x(Math.min(MAXMS, m.v + m.iqr / 2));
+        svg += '<line x1="' + lo + '" x2="' + hi + '" y1="' + y + '" y2="' + y + '" stroke="' + m.color + '" stroke-width="7" stroke-linecap="round" opacity=".55"/>';
+        svg += '<circle cx="' + x(m.v) + '" cy="' + y + '" r="5" fill="' + m.color + '" stroke="#fbf8f1" stroke-width="1.5"/>';
+      });
+      svg += '</svg>';
+      var labels = '<div class="db-track" style="display:flex;align-items:center">' +
+        '<div style="width:44px;font-size:.7rem;line-height:1.9;color:#77776d">ON<br>PROF<br>OFF</div>' +
+        '<div style="flex:1">' + svg + '</div></div>';
+      return '<div class="db-row">' +
+        '<div class="db-title"><strong>' + d.name + '</strong><span>ON ' + d.on.toFixed(2) + ' (IQR ' + d.iqrOn.toFixed(2) + ') · OFF ' + d.off.toFixed(2) + ' (IQR ' + d.iqrOff.toFixed(2) + ') · <span class="mono">' + (d.pct >= 0 ? '+' : '') + d.pct.toFixed(2) + '%</span></span></div>' +
+        labels + '</div>';
+    }
+    function render() {
+      var da = DATA.filter(function (d) { return d.name === a.value; })[0];
+      var db = DATA.filter(function (d) { return d.name === b.value; })[0];
+      content.innerHTML = drawOne(da) + drawOne(db) +
+        '<div style="display:flex;justify-content:space-between;font-size:.7rem;color:#77776d;padding:0 0 0 44px"><span>0 ms</span><span>300</span><span>600</span><span>900 ms</span></div>';
+    }
+    a.addEventListener('change', render);
+    b.addEventListener('change', render);
+    render();
+  })();
+
+  /* 04 1D / 2D / 3D explorer */
+  (function cluster() {
+    var canvas = document.getElementById('cluster-canvas');
+    var ctx = canvas.getContext('2d');
+    var cTip = document.getElementById('canvas-tip');
+    var legend = document.getElementById('cluster-legend');
+    var hint = document.getElementById('cluster-hint');
+    var state = {dim:3, iqr:'log', yaw:-0.65, pitch:0.45, hover:null, pts:[]};
+    var W = 600, H = 420;
+
+    function zval(d) {
+      var m = Math.max(d.iqrOn, d.iqrOff);
+      return state.iqr === 'log' ? Math.log10(Math.max(m, 1)) : m;
+    }
+    var zmax = state.iqr === 'log' ? 2 : 100;
+    function norm(d) {
+      return {
+        x: (d.pct + 15) / 85 * 2 - 1,
+        y: (d.off - 150) / 750 * 2 - 1,
+        z: zval(d) / zmax * 2 - 1
+      };
+    }
+    function project(p) {
+      if (state.dim === 1) {
+        return {sx: p.x, sy: 0, depth: 0};
+      }
+      if (state.dim === 2) {
+        return {sx: p.x, sy: -p.y, depth: 0};
+      }
+      var cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+      var cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
+      var x1 = p.x * cy + p.z * sy;
+      var z1 = -p.x * sy + p.z * cy;
+      var y2 = -p.y * cp - z1 * sp;
+      var z2 = -p.y * sp + z1 * cp;
+      var f = 5.2 / (5.2 - z2 * 0.55);
+      return {sx: x1 * f, sy: y2 * f, depth: z2};
+    }
+    function toScreen(pr) {
+      var padX = W * (state.dim === 3 ? 0.14 : 0.10), padY = H * 0.13;
+      return {
+        px: W / 2 + pr.sx * (W / 2 - padX),
+        py: H / 2 + pr.sy * (H / 2 - padY),
+        depth: pr.depth
+      };
+    }
+    function resize() {
+      var rect = canvas.getBoundingClientRect();
+      var dpr = window.devicePixelRatio || 1;
+      W = Math.max(280, rect.width); H = rect.height;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+    function line(a, b, color, width, dash) {
+      ctx.beginPath(); ctx.setLineDash(dash || []);
+      ctx.strokeStyle = color; ctx.lineWidth = width || 1;
+      ctx.moveTo(a.px, a.py); ctx.lineTo(b.px, b.py); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#e8e2d5'; ctx.fillRect(0, 0, W, H);
+      var vis = DATA.filter(function (d) { return activeCats[d.cat]; });
+      var pts = vis.map(function (d) {
+        var n = norm(d), pr = project(n), s = toScreen(pr);
+        return {d:d, s:s, n:n};
+      }).sort(function (a, b) { return a.s.depth - b.s.depth; });
+      state.pts = pts;
+
+      /* axes */
+      if (state.dim === 1) {
+        line(toScreen({sx:-1, sy:0.55, depth:0}), toScreen({sx:1, sy:0.55, depth:0}), '#2e342d', 1.2);
+        [-15, 0, 20, 40, 60].forEach(function (v) {
+          var p = toScreen({sx:(v + 15) / 85 * 2 - 1, sy:0.55, depth:0});
+          line({px:p.px, py:p.py - 4}, {px:p.px, py:p.py + 4}, '#2e342d', 1);
+          ctx.fillStyle = '#77776d'; ctx.font = '10px ui-monospace, Consolas, monospace';
+          ctx.textAlign = 'center'; ctx.fillText((v > 0 ? '+' : '') + v + '%', p.px, p.py + 18);
+        });
+        ctx.fillStyle = '#2e342d'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('X · ON vs OFF speedup (%) — 1D strip', 14, 20);
+      } else if (state.dim === 2) {
+        var zeroP = toScreen({sx:(0 + 15) / 85 * 2 - 1, sy:1, depth:0});
+        var floor = toScreen({sx:0, sy:1, depth:0});
+        line(toScreen({sx:-1, sy:1, depth:0}), toScreen({sx:1, sy:1, depth:0}), '#2e342d', 1.1);
+        line(toScreen({sx:-1, sy:1, depth:0}), toScreen({sx:-1, sy:-1, depth:0}), '#2e342d', 1.1);
+        line(zeroP, {px:zeroP.px, py:toScreen({sx:0, sy:-1, depth:0}).py}, 'rgba(46,52,45,.35)', 1, [4,4]);
+        ctx.fillStyle = '#2e342d'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('X · speedup %   |   Y · OFF median ms', 14, 20);
+        ctx.fillStyle = '#77776d'; ctx.font = '10px ui-monospace, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('-15%', toScreen({sx:-1, sy:1, depth:0}).px, floor.py + 16);
+        ctx.fillText('0%', zeroP.px, floor.py + 16);
+        ctx.fillText('+70%', toScreen({sx:1, sy:1, depth:0}).px, floor.py + 16);
+        ctx.textAlign = 'left';
+        ctx.fillText('900 ms', 14, toScreen({sx:-1, sy:-1, depth:0}).py + 4);
+        ctx.fillText('150 ms', 14, toScreen({sx:-1, sy:1, depth:0}).py - 4);
+      } else {
+        /* projected 3D bounding box floor + axes */
+        var c000 = {x:-1, y:1, z:-1}, c100 = {x:1, y:1, z:-1};
+        var c010 = {x:-1, y:-1, z:-1}, c001 = {x:-1, y:1, z:1};
+        var p000 = toScreen(project(c000)), p100 = toScreen(project(c100));
+        var p010 = toScreen(project(c010)), p001 = toScreen(project(c001));
+        line(p000, p100, 'rgba(46,52,45,.6)', 1.2);
+        line(p000, p010, 'rgba(46,52,45,.6)', 1.2);
+        line(p000, p001, 'rgba(46,52,45,.6)', 1.2);
+        line(p100, toScreen(project({x:1, y:1, z:1})), 'rgba(46,52,45,.25)', 1, [3,3]);
+        line(p010, toScreen(project({x:1, y:-1, z:-1})), 'rgba(46,52,45,.25)', 1, [3,3]);
+        ctx.fillStyle = '#2e342d'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('X · speedup %   Y · OFF ms   Z · ' + (state.iqr === 'log' ? 'log10(max IQR)' : 'linear max IQR') + '   (drag to rotate)', 14, 20);
+        ctx.fillStyle = '#77776d'; ctx.font = '10px ui-monospace, Consolas, monospace';
+        ctx.fillText('X -15% → +70%', p100.px - 70, p100.py + 15);
+        ctx.fillText('Y 150→900 ms', p010.px - 8, p010.py + 4);
+        ctx.fillText('Z ' + (state.iqr === 'log' ? '0→2' : '0→100'), p001.px - 8, p001.py - 6);
+      }
+
+      /* translucent category halos (visual grouping only) */
+      CAT_ORDER.forEach(function (cat) {
+        if (!activeCats[cat]) return;
+        var group = pts.filter(function (p) { return p.d.cat === cat; });
+        if (group.length < 2) return;
+        var mx = 0, my = 0;
+        group.forEach(function (p) { mx += p.s.px; my += p.s.py; });
+        mx /= group.length; my /= group.length;
+        var vx = 0, vy = 0;
+        group.forEach(function (p) { vx += Math.pow(p.s.px - mx, 2); vy += Math.pow(p.s.py - my, 2); });
+        var rx = Math.max(18, Math.sqrt(vx / group.length) * 1.75);
+        var ry = Math.max(14, Math.sqrt(vy / group.length) * 1.75);
+        ctx.save(); ctx.translate(mx, my);
+        ctx.fillStyle = CATS[cat] + '1c';
+        ctx.strokeStyle = CATS[cat] + '55';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke(); ctx.restore();
+      });
+
+      /* drop-lines and dots */
+      pts.forEach(function (p) {
+        var anchor;
+        if (state.dim === 3) anchor = toScreen(project({x:p.n.x, y:p.n.y, z:-1}));
+        else if (state.dim === 2) anchor = toScreen({sx:p.s.sx, sy:1, depth:0});
+        else anchor = toScreen({sx:p.s.sx, sy:0.55, depth:0});
+        line(p.s, anchor, 'rgba(46,52,45,.28)', 1, [2,3]);
+      });
+      pts.forEach(function (p) {
+        var isHover = state.hover === p.d.name;
+        ctx.beginPath();
+        ctx.arc(p.s.px, p.s.py, isHover ? 7.5 : 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = CATS[p.d.cat]; ctx.fill();
+        ctx.lineWidth = isHover ? 2.5 : 1.5;
+        ctx.strokeStyle = '#fbf8f1'; ctx.stroke();
+        if (isHover || state.pts.length <= 17) {
+          ctx.fillStyle = '#2e342d'; ctx.font = '9px ui-monospace, Consolas, monospace';
+          ctx.textAlign = isHover ? 'left' : 'center';
+          ctx.fillText(isHover ? p.d.name : (p.d.pct >= 0 ? '+' : '') + p.d.pct.toFixed(0),
+            p.s.px + (isHover ? 10 : 0), p.s.py - (isHover ? 8 : 9));
+        }
+      });
+    }
+
+    /* legend filtering */
+    CAT_ORDER.forEach(function (cat) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'legend-btn';
+      b.setAttribute('aria-pressed', 'true');
+      b.innerHTML = '<i class="swatch" style="background:' + CATS[cat] + '"></i>' + cat;
+      b.addEventListener('click', function () {
+        activeCats[cat] = !activeCats[cat];
+        b.setAttribute('aria-pressed', activeCats[cat] ? 'true' : 'false');
+        draw();
+      });
+      legend.appendChild(b);
+    });
+
+    /* dimension + IQR scale controls */
+    Array.prototype.forEach.call(document.querySelectorAll('.dim-btn[data-dim]'), function (b) {
+      b.addEventListener('click', function () {
+        state.dim = Number(b.getAttribute('data-dim'));
+        Array.prototype.forEach.call(document.querySelectorAll('.dim-btn[data-dim]'), function (x) {
+          x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+        });
+        hint.textContent = state.dim === 3
+          ? 'Drag to rotate yaw/pitch. Hover a dot for exact numbers. Translucent halos are visual category groupings, not statistical clusters.'
+          : state.dim === 2
+            ? '2D projection: X = speedup %, Y = OFF median ms. Hover a dot for exact numbers. Drag does nothing until you switch to 3D.'
+            : '1D strip: X = speedup % only. Hover a dot for exact numbers.';
+        draw();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.iqr-btn'), function (b) {
+      b.addEventListener('click', function () {
+        state.iqr = b.getAttribute('data-iqr');
+        Array.prototype.forEach.call(document.querySelectorAll('.iqr-btn'), function (x) {
+          x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+        });
+        draw();
+      });
+    });
+    document.getElementById('reset-view').addEventListener('click', function () {
+      state.yaw = -0.65; state.pitch = 0.45; draw();
+    });
+
+    /* pointer drag + hover */
+    var dragging = false, lastX = 0, lastY = 0;
+    canvas.addEventListener('pointerdown', function (e) {
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (dragging) {
+        if (state.dim === 3) {
+          state.yaw += (e.clientX - lastX) * 0.008;
+          state.pitch = Math.max(-1.25, Math.min(1.25, state.pitch + (e.clientY - lastY) * 0.006));
+          draw();
+        }
+        lastX = e.clientX; lastY = e.clientY;
+        return;
+      }
+      var r = canvas.getBoundingClientRect();
+      var mx = e.clientX - r.left, my = e.clientY - r.top;
+      var hit = null, best = 16 * 16;
+      state.pts.forEach(function (p) {
+        var d2 = Math.pow(p.s.px - mx, 2) + Math.pow(p.s.py - my, 2);
+        if (d2 < best) { best = d2; hit = p.d; }
+      });
+      if (hit) {
+        var changed = state.hover !== hit.name;
+        state.hover = hit.name;
+        if (changed) draw();
+        cTip.innerHTML = detail(hit);
+        cTip.style.display = 'block';
+        cTip.style.left = Math.max(8, Math.min(e.clientX - 130, window.innerWidth - 285)) + 'px';
+        cTip.style.top = Math.max(8, e.clientY - cTip.offsetHeight - 12) + 'px';
+      } else {
+        if (state.hover) { state.hover = null; draw(); }
+        cTip.style.display = 'none';
+      }
+    });
+    canvas.addEventListener('pointerup', function () { dragging = false; });
+    canvas.addEventListener('pointercancel', function () { dragging = false; });
+    canvas.addEventListener('pointerleave', function () {
+      dragging = false; state.hover = null; cTip.style.display = 'none'; draw();
+    });
+
+    if (window.ResizeObserver) { new ResizeObserver(resize).observe(canvas); }
+    window.addEventListener('resize', resize);
+    resize();
+  })();
+
+  /* keep iframe height honest when embedded */
+  function postHeight() {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({type:'fw-bench-height', height:document.documentElement.scrollHeight}, '*');
+    }
+  }
+  window.addEventListener('load', postHeight);
+  if (window.ResizeObserver) { new ResizeObserver(postHeight).observe(document.body); }
+})();
+</script>
+</body>
+</html>
