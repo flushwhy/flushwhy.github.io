@@ -9,8 +9,267 @@
 <link>https://flushwhy.github.io/</link>
 <atom:link href="https://flushwhy.github.io/index.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on systems engineering, game technology, developer tools, applied machine learning, and the work behind building software.</description>
-<generator>quarto-1.11.9</generator>
-<lastBuildDate>Thu, 17 Dec 2026 00:00:00 GMT</lastBuildDate>
+<generator>quarto-1.11.10</generator>
+<lastBuildDate>Wed, 23 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>The Field Probe, Measured on Real Hardware</title>
+  <link>https://flushwhy.github.io/posts/field-probe-real-hardware/</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>I wrote an optional inline string-field probe for LuaComp and then spent more time trying to measure it honestly than writing it.</p>
+<p>The short version: on this machine, it makes hot monomorphic writes and struct-like reads 27% to 65% faster, does roughly nothing on polymorphic and metatable-heavy code, and loses on a monomorphic read where I expected a win. Across all 17 workloads the median on/off ratio is 0.9963 and the geometric mean is 0.8255. Those two numbers disagree because most workloads sit in noise and a small group of hit-heavy ones move a lot.</p>
+<p>I am not going to turn that into “the probe is 17% faster”. That would be the wrong summary.</p>
+<hr>
+<section id="why-the-first-matrix-was-useless" class="level2">
+<h2 class="anchored" data-anchor-id="why-the-first-matrix-was-useless">Why the first matrix was useless</h2>
+<p>The earlier smoke matrix ran the existing <code>tests/programs</code> and <code>tests/programs51</code> suites with <code>--field-probe profile|on|off</code> and 7 runs each. It gave 75 workloads, 225 rows, and zero SHA-256 output mismatches. It also gave a lot of 18–30 ms medians with 120–180 ms max outliers.</p>
+<p>At that scale, process spawn and OS scheduling are the measurement. The matrix said <code>on</code> was 0.34% faster by geomean and called it a wash. That was the right call for those programs, but it could not tell me whether the probe pays off on a tight loop that actually stays hot for a second.</p>
+<p>So I built <code>tests/bench_field_probe/</code>: 17 self-contained Lua workloads amplified to run roughly 300–1,000 ms each. One unrecorded warmup plus 7 timed runs per mode, with median, IQR, min, max, build time, exit code, and a SHA-256 hash of stdout+stderr. All 51 rows matched across <code>profile</code>, <code>on</code>, and <code>off</code>. Zero parity mismatches is the gate that makes any of the timing numbers worth looking at.</p>
+<p><code>profile</code> emits the guard counters; <code>on</code> keeps the inline probe without counters; <code>off</code> skips the optional probe and goes straight to canonical <code>lr_index</code>. The profile/on geomean ratio is 0.9976, so counting the guard is not what is skewing the comparison.</p>
+<hr>
+</section>
+<section id="what-i-actually-measured" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-actually-measured">What I actually measured</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">workload</th>
+<th style="text-align: left;">category</th>
+<th style="text-align: right;">ON ms</th>
+<th style="text-align: right;">OFF ms</th>
+<th style="text-align: right;">profile ms</th>
+<th style="text-align: right;">ON vs OFF</th>
+<th style="text-align: right;">IQR ON / OFF</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>mono_write_hot</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">291.36</td>
+<td style="text-align: right;">836.03</td>
+<td style="text-align: right;">290.16</td>
+<td style="text-align: right;">+65.15%</td>
+<td style="text-align: right;">1.35 / 12.53</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>field_call_scalars_loop</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">257.76</td>
+<td style="text-align: right;">655.47</td>
+<td style="text-align: right;">256.62</td>
+<td style="text-align: right;">+60.68%</td>
+<td style="text-align: right;">4.05 / 97.34</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>mono_struct_readwrite</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">236.87</td>
+<td style="text-align: right;">559.13</td>
+<td style="text-align: right;">236.25</td>
+<td style="text-align: right;">+57.64%</td>
+<td style="text-align: right;">1.81 / 2.66</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>method_dispatch_hot</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">256.21</td>
+<td style="text-align: right;">352.97</td>
+<td style="text-align: right;">252.58</td>
+<td style="text-align: right;">+27.41%</td>
+<td style="text-align: right;">2.50 / 5.30</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>mixed_80hit_20miss</code></td>
+<td style="text-align: left;">mixed</td>
+<td style="text-align: right;">569.62</td>
+<td style="text-align: right;">740.78</td>
+<td style="text-align: right;">565.13</td>
+<td style="text-align: right;">+23.11%</td>
+<td style="text-align: right;">4.29 / 3.21</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>mixed_50_50</code></td>
+<td style="text-align: left;">mixed</td>
+<td style="text-align: right;">634.02</td>
+<td style="text-align: right;">668.81</td>
+<td style="text-align: right;">628.79</td>
+<td style="text-align: right;">+5.20%</td>
+<td style="text-align: right;">9.57 / 13.37</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>control_closure_accum</code></td>
+<td style="text-align: left;">control</td>
+<td style="text-align: right;">238.40</td>
+<td style="text-align: right;">240.44</td>
+<td style="text-align: right;">240.50</td>
+<td style="text-align: right;">+0.85%</td>
+<td style="text-align: right;">1.72 / 1.77</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>control_string_ops</code></td>
+<td style="text-align: left;">control</td>
+<td style="text-align: right;">586.57</td>
+<td style="text-align: right;">588.83</td>
+<td style="text-align: right;">572.39</td>
+<td style="text-align: right;">+0.38%</td>
+<td style="text-align: right;">22.45 / 18.02</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>control_numeric_loop</code></td>
+<td style="text-align: left;">control</td>
+<td style="text-align: right;">431.48</td>
+<td style="text-align: right;">433.08</td>
+<td style="text-align: right;">433.37</td>
+<td style="text-align: right;">+0.37%</td>
+<td style="text-align: right;">2.35 / 6.78</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>poly2_alternating</code></td>
+<td style="text-align: left;">polymorphic</td>
+<td style="text-align: right;">379.80</td>
+<td style="text-align: right;">377.46</td>
+<td style="text-align: right;">379.69</td>
+<td style="text-align: right;">-0.62%</td>
+<td style="text-align: right;">2.39 / 3.51</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>meta_index_function</code></td>
+<td style="text-align: left;">metatable</td>
+<td style="text-align: right;">196.52</td>
+<td style="text-align: right;">195.07</td>
+<td style="text-align: right;">197.69</td>
+<td style="text-align: right;">-0.74%</td>
+<td style="text-align: right;">24.50 / 1.28</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>poly4_rotating</code></td>
+<td style="text-align: left;">polymorphic</td>
+<td style="text-align: right;">331.09</td>
+<td style="text-align: right;">328.13</td>
+<td style="text-align: right;">328.59</td>
+<td style="text-align: right;">-0.90%</td>
+<td style="text-align: right;">2.33 / 2.96</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>meta_index_table</code></td>
+<td style="text-align: left;">metatable</td>
+<td style="text-align: right;">219.38</td>
+<td style="text-align: right;">217.26</td>
+<td style="text-align: right;">219.64</td>
+<td style="text-align: right;">-0.98%</td>
+<td style="text-align: right;">2.76 / 2.97</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>mixed_20hit_80miss</code></td>
+<td style="text-align: left;">mixed</td>
+<td style="text-align: right;">169.26</td>
+<td style="text-align: right;">165.72</td>
+<td style="text-align: right;">172.31</td>
+<td style="text-align: right;">-2.14%</td>
+<td style="text-align: right;">4.96 / 1.21</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>control_gc_alloc</code></td>
+<td style="text-align: left;">control</td>
+<td style="text-align: right;">321.06</td>
+<td style="text-align: right;">308.14</td>
+<td style="text-align: right;">307.31</td>
+<td style="text-align: right;">-4.19%</td>
+<td style="text-align: right;">12.82 / 4.52</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>mono_read_hot</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">575.98</td>
+<td style="text-align: right;">547.13</td>
+<td style="text-align: right;">573.83</td>
+<td style="text-align: right;">-5.27%</td>
+<td style="text-align: right;">2.88 / 9.78</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>mega_miss_changing_shape</code></td>
+<td style="text-align: left;">polymorphic</td>
+<td style="text-align: right;">700.35</td>
+<td style="text-align: right;">638.65</td>
+<td style="text-align: right;">730.80</td>
+<td style="text-align: right;">-9.66%</td>
+<td style="text-align: right;">80.89 / 17.98</td>
+</tr>
+</tbody>
+</table>
+<p>Positive means <code>on</code> was faster. Sums across the 17 workloads: 6395.7 ms on, 7853.1 ms off, 6385.6 ms profile. Median on/off ratio 0.9963 (+0.37% on faster); geomean 0.8255 (+17.45% on faster). The median barely moves because half the list is a coin flip within noise. The geomean moves because five monomorphic and high-hit mixed workloads are much faster with the probe left in.</p>
+<p>The interactive panel below uses only the measured numbers above. Hover for exact medians and IQRs, filter by category, snap the hit-rate slider to the four real anchors, swap dumbbell pairs, and rotate the 3D projection.</p>
+<div class="fw-bench-frame" style="margin:1.5rem 0;">
+<p><iframe id="fw-bench-iframe" src="bench.html" title="Interactive field-probe benchmark explorer" loading="lazy" style="width:100%;border:0;display:block;min-height:1800px;"></iframe></p>
+</div>
+<script>
+(function () {
+  var f = document.getElementById('fw-bench-iframe');
+  function setHeight(h) {
+    if (h && h > 400) f.style.height = (h + 8) + 'px';
+  }
+  window.addEventListener('message', function (e) {
+    if (e.data && e.data.type === 'fw-bench-height') setHeight(e.data.height);
+  });
+  f.addEventListener('load', function () {
+    try {
+      var doc = f.contentDocument;
+      if (doc && doc.documentElement) setHeight(doc.documentElement.scrollHeight);
+    } catch (err) { /* cross-origin fallback: keep min-height */ }
+  });
+})();
+</script>
+<hr>
+</section>
+<section id="the-split-is-hit-rate-and-shape-stability" class="level2">
+<h2 class="anchored" data-anchor-id="the-split-is-hit-rate-and-shape-stability">The split is hit rate and shape stability</h2>
+<p>The four biggest wins are all monomorphic: <code>mono_write_hot</code> (+65.15%), <code>field_call_scalars_loop</code> (+60.68%), <code>mono_struct_readwrite</code> (+57.64%), and <code>method_dispatch_hot</code> (+27.41%). These are the cases the inline probe was built for. One table shape, stable string keys, repeated access to the same fields. The pointer-identity check hits and skips the canonical lookup.</p>
+<p>The mixed workloads follow the same gradient, with a caveat. <code>mixed_80hit_20miss</code> is +23.11%, <code>mixed_50_50</code> is +5.20%, and <code>mixed_20hit_80miss</code> is -2.14%. That ordering is what a hit-rate story predicts. It is not a clean controlled sweep: those programs differ in loop structure and absolute work, not just the ratio, so I would not fit a line through them. The simulator above snaps to the four measured anchors instead of inventing points between them.</p>
+<p>On the other side, <code>poly2_alternating</code> (-0.62%), <code>poly4_rotating</code> (-0.90%), <code>meta_index_function</code> (-0.74%), and <code>meta_index_table</code> (-0.98%) are all within 1% of zero. Two shapes alternating on one read site, or a metatable <code>__index</code> fallback, is enough to erase the win. That is the designed boundary: the probe never removes a guard, it only skips an optional shortcut, and <code>lr_index</code> still owns all Lua semantics. When the shortcut does not pay for itself, the best it can do is stop being a win.</p>
+<p><code>mega_miss_changing_shape</code> (-9.66%) is the clearest loss, and its spread is the interesting part: IQR 80.89 ms on, 17.98 ms off, 94.71 ms profile. It creates a table, probes a missing key, adds the key, probes it, then deletes it again, twice per iteration over 2,000,000 iterations. Changing shape and frequent miss/invalidate churn is the worst case for an inline cache, and the run-to-run IQR says so loudly.</p>
+<p><code>field_call_scalars_loop</code> is the opposite: +60.68% with IQR 4.05 ms on versus 97.34 ms off. Same kind of contrast, other direction. Putting those two side by side in the dumbbell is the honest picture of the trade-off.</p>
+<p>The four controls (<code>control_numeric_loop</code> +0.37%, <code>control_closure_accum</code> +0.85%, <code>control_string_ops</code> +0.38%, <code>control_gc_alloc</code> -4.19%) are basically flat, which is what I want from code that does no string-field probing. <code>control_gc_alloc</code> creating and discarding tables sits a few percent below zero, consistent with allocation and GC noise rather than a probe effect.</p>
+<hr>
+</section>
+<section id="the-mono_read_hot-surprise" class="level2">
+<h2 class="anchored" data-anchor-id="the-mono_read_hot-surprise">The <code>mono_read_hot</code> surprise</h2>
+<p><code>mono_read_hot</code> is the workload I would have bet on. One table, one numeric field, one read per iteration, same shape from start to finish. It is as monomorphic as <code>mono_write_hot</code>.</p>
+<p>It came in at 575.98 ms on versus 547.13 ms off: <strong>-5.27%</strong>, with tight IQRs (2.88 ms on, 9.78 ms off). That is not a noise-level tie. It is a small, repeatable loss in the family where I expected the biggest win.</p>
+<p>I do not have a clean root-cause story for it yet. A read-only loop compiling to a different instruction shape, branch prediction, code layout, or simply paying for a probe check whose result is already obvious to the hardware are all plausible. Guessing which one would be easier than measuring it, and guessing is exactly what this benchmark suite was supposed to stop.</p>
+<p>This is why real measurements beat synthetic assumptions. If I had trained a rule from “monomorphic means the fast path helps”, <code>mono_read_hot</code> would have been labeled wrong. The honest taxonomy right now is narrower: hot monomorphic <em>writes</em>, scalar struct read/write mixes, and hot method dispatch win; a plain read-only hot loop does not, at least on this machine. I am keeping that anomaly visible instead of smoothing it into the average.</p>
+<p>That matters more now that there is a profile-driven advisor in the compiler. The Stage 7 rule only skips an optional probe when &gt;95% of samples at a site fall back, and I wrote about that boundary in <a href="../advisors-and-what-they-learned/">What the Advisors Are Actually Doing</a>. These numbers say the hit side of that decision is not automatically a win either. A profile of guard outcomes tells you where the shortcut runs; it does not tell you whether running it was worth the instructions.</p>
+<hr>
+</section>
+<section id="what-i-am-not-claiming" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-am-not-claiming">What I am not claiming</h2>
+<p>One Windows machine, 7 timed runs per mode, median and IQR only. That is enough to separate a 60% win from noise, not enough to prove a 2% difference is real. <code>mono_write_hot</code> landed at 291.36 ms median, just under the 300 ms floor I aimed for; the rest sit between 196.52 ms and 836.03 ms. <code>meta_index_function</code> at 196.52 ms is also under the target, so treat its -0.74% as noise rather than a finding.</p>
+<p>I am not retraining the advisor on this data, and I am not turning <code>--field-probe on</code> into a default. These workloads are deliberately synthetic loops amplified to expose the probe’s behavior. They are not a game benchmark, and the earlier post on <a href="../draw-calls-and-memory-boundaries/">guarded field-call passes</a> is a good reminder of how a believable micro-optimization can disappear inside a real program.</p>
+<p>The runner, the 17 workloads, and the research branch that carries them are where the measurements can be reproduced. The CSV stays out of git. The useful part of this log is not a headline speedup; it is that six workloads are more than 3% faster with the probe on, three are more than 3% slower, eight sit within ±3%, and the benchmark is now long enough to tell me which is which.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>devlog</category>
+  <category>programming</category>
+  <category>compilers</category>
+  <category>benchmarks</category>
+  <guid>https://flushwhy.github.io/posts/field-probe-real-hardware/</guid>
+  <pubDate>Wed, 23 Dec 2026 00:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Why LuaComp Plugins Are Linked, Not Loaded</title>
   <link>https://flushwhy.github.io/posts/luacomp-native-plugins-and-lsp/</link>
@@ -788,6 +1047,402 @@ font-style: inherit;">nil</span></span></code></pre></div></div>
   <pubDate>Thu, 17 Dec 2026 00:00:00 GMT</pubDate>
 </item>
 <item>
+  <title>What the Advisors Are Actually Doing</title>
+  <link>https://flushwhy.github.io/posts/advisors-and-what-they-learned/</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>I keep using the word <em>advisor</em>, so it deserves its own note. I do not have a model that decides Lua is safe. I do not have a compiler that approves itself. What I have is one small deterministic advisor that shipped, and one memory-risk advisor that exists only as a design document.</p>
+<p>That distinction is the whole point.</p>
+<p>An advisor can make a narrow choice between paths that are already correct. It cannot invent a new correctness rule, delete a guard because a score looked good, or tell a CI job that a memory finding is fine. The deterministic runtime and the sanitizer/leak tools still own those answers.</p>
+<blockquote class="blockquote">
+<p>An advisor chooses among legal paths. It is not the authority on whether the path is legal.</p>
+</blockquote>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/advisor-family.svg" class="img-fluid figure-img"></p>
+<figcaption>One family, two very different jobs</figcaption>
+</figure>
+</div>
+<hr>
+<section id="two-advisors-not-one" class="level2">
+<h2 class="anchored" data-anchor-id="two-advisors-not-one">Two advisors, not one</h2>
+<p>It is easy to collapse these into “the AI part of the compiler”. That would be wrong, and it would make the shipped code sound more magical than it is.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th></th>
+<th>Stage 7 guard-outcome advisor</th>
+<th>Stage 8 memory-risk advisor</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Status</td>
+<td>implemented and tested</td>
+<td>design only</td>
+</tr>
+<tr class="even">
+<td>Input</td>
+<td>hit/fall counters from real runs</td>
+<td>emitted IR features plus normalized deterministic evidence</td>
+</tr>
+<tr class="odd">
+<td>Decision</td>
+<td>skip an optional inline string probe</td>
+<td>rank sites and choose the next check</td>
+</tr>
+<tr class="even">
+<td>Learning</td>
+<td>none at runtime; fixed thresholds</td>
+<td>possible small offline model, not implemented</td>
+</tr>
+<tr class="odd">
+<td>Authority</td>
+<td>none over semantics</td>
+<td>none over semantics</td>
+</tr>
+<tr class="even">
+<td>Default IR</td>
+<td>unchanged</td>
+<td>unchanged when off</td>
+</tr>
+</tbody>
+</table>
+<p>Calling both of them advisors is intentional. Calling both of them machine learning would not be.</p>
+<p>The Stage 7 advisor is a fixed rule over measured guard outcomes. The Stage 8 idea might use a small model later, but only as a triage queue. Neither one is allowed to say “safe”.</p>
+<hr>
+</section>
+<section id="advisor-1-the-profiler-that-only-deletes-a-shortcut" class="level2">
+<h2 class="anchored" data-anchor-id="advisor-1-the-profiler-that-only-deletes-a-shortcut">Advisor 1: the profiler that only deletes a shortcut</h2>
+<p>By Stage 7, one guarded choice had started to look silly. The shared inline string-field probe reads an object field once, then tries a cheap pointer identity check on a string key. If the pointer matches, it uses a native shortcut. If it does not, it calls the canonical <code>lr_index</code>, which handles metatables, equal-content strings, coercion, and errors.</p>
+<p>That is a good shape when the pointer matches. It is dead weight when it never matches.</p>
+<p>Baked tables rebuild string keys with <code>str_new</code>. A key that was a compile-time constant in source therefore has a different <code>LStr</code> pointer from the runtime key. The probe was correct, but every inline probe in those tables fell back. I could have guessed that. Instead I made the compiler measure it.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/profile-pipeline.svg" class="img-fluid figure-img"></p>
+<figcaption>Guard outcomes become a versioned profile, not a vague hunch</figcaption>
+</figure>
+</div>
+<section id="what-the-training-build-emits" class="level3">
+<h3 class="anchored" data-anchor-id="what-the-training-build-emits">What the training build emits</h3>
+<p><code>LUACOMP_PROFILE=&lt;path&gt;</code> builds a training binary. That binary calls <code>lr_profile_init</code> once at entry and <code>lr_profile_event(id, hit|fall)</code> at every inline string probe. At exit it dumps a small, sorted text file:</p>
+<pre class="text"><code>luacomp-profile-v1
+&lt;source-digest&gt;
+142   0   418
+287   5   611</code></pre>
+<p>The rows are <code>id hits falls</code>. Ids are source lines, not pointers or hash-table order. That is boring on purpose: the id does not move when an advisor decision changes emission. The digest covers the compiler version, Lua dialect, LÖVE mode, and all source texts.</p>
+<p>Generalized usage:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># collect guard outcomes</span></span>
+<span id="cb2-2"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">LUACOMP_PROFILE</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>guard-profile.txt <span class="ex" style="color: null;
+background-color: null;
+font-style: inherit;">luacomp</span> build game.lua</span>
+<span id="cb2-3"></span>
+<span id="cb2-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># consume them</span></span>
+<span id="cb2-5"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">LUACOMP_ADVISOR</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>auto <span class="ex" style="color: null;
+background-color: null;
+font-style: inherit;">luacomp</span> build game.lua</span></code></pre></div></div>
+<p><code>LUACOMP_ADVISOR=conservative</code> skips the optional probe without a profile. It is useful for correctness checks and bisecting. A normal build emits no counters at all.</p>
+</section>
+<section id="the-decision-is-deliberately-dumb" class="level3">
+<h3 class="anchored" data-anchor-id="the-decision-is-deliberately-dumb">The decision is deliberately dumb</h3>
+<p>The actual rule is a handful of lines:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode ocaml code-with-copy"><code class="sourceCode ocaml"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">let</span> should_skip_entry entry =</span>
+<span id="cb3-2">  <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">let</span> total = entry.hits + entry.falls <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span></span>
+<span id="cb3-3">  entry.falls &gt;= <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> &amp;&amp; entry.falls * <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20</span> &gt; total * <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">19</span></span></code></pre></div></div>
+<p>In plain words: skip only when there are at least 100 samples and more than 95% of them fall back. There are no learned weights in the shipped compiler. No model is embedded in <code>build</code> or <code>emit-ir</code>. A high fallback count does not prove a fast path is wrong; it only proves that this optional shortcut is not paying for itself at that site.</p>
+<p>The most important word there is <em>optional</em>. Skipping the inline probe does not remove a guard. The canonical <code>lr_index</code> still runs and still owns all Lua semantics.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mode</th>
+<th>Emitted behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>default</td>
+<td>inline probe kept, no counters</td>
+</tr>
+<tr class="even">
+<td>training</td>
+<td>counters emitted, decision not applied</td>
+</tr>
+<tr class="odd">
+<td><code>auto</code> with valid profile</td>
+<td>selected probes skipped, canonical helper kept</td>
+</tr>
+<tr class="even">
+<td><code>auto</code> with stale/malformed profile</td>
+<td>warning, default emission</td>
+</tr>
+<tr class="odd">
+<td><code>conservative</code></td>
+<td>all optional probes skipped without needing a profile</td>
+</tr>
+</tbody>
+</table>
+<p>Stale, truncated, unknown-version, missing, or malformed profiles warn and fall back to today’s exact emission. If the evidence is not trustworthy, the compiler does not get clever.</p>
+</section>
+<section id="what-it-bought" class="level3">
+<h3 class="anchored" data-anchor-id="what-it-bought">What it bought</h3>
+<p>The checks mattered more than the speed number:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Gate</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Default IR</td>
+<td>byte-identical to the previous stage</td>
+</tr>
+<tr class="even">
+<td>Full suite</td>
+<td>45 passed, 2 known failures, in default and conservative modes</td>
+</tr>
+<tr class="odd">
+<td><code>tests/advisor.ps1</code></td>
+<td>all forced-decision checks passed</td>
+</tr>
+<tr class="even">
+<td><code>field_access</code>, 11 interleaved runs each</td>
+<td>19.7 ms to 18.3 ms median</td>
+</tr>
+<tr class="odd">
+<td>Game benchmark</td>
+<td>early -0.3%/+1.6%, repeat +0.6%/+0.2%; called noise</td>
+</tr>
+<tr class="even">
+<td>ASan and ASan+UBSan</td>
+<td>6 passed / 0 failed</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>field_access</code> win was believable because the profile explained it. The game result was not a win, and I said so. Default IR was unchanged, so a sub-percent move there was not a compiler victory. It was the same lesson the stability harness kept teaching me: a number without a distribution is a story, not evidence.</p>
+<hr>
+</section>
+</section>
+<section id="what-stage-7-actually-taught-me" class="level2">
+<h2 class="anchored" data-anchor-id="what-stage-7-actually-taught-me">What Stage 7 actually taught me</h2>
+<p>The useful learning was not “profiles make code faster”. It was more specific.</p>
+<ol type="1">
+<li><strong>A guard has a hit rate.</strong> A cheap check is not cheap if it misses every time. That sounds obvious, but it only became actionable once I counted outcomes at the exact source site.</li>
+<li><strong>A boring id is a feature.</strong> Source lines survived advisor decisions. Pointer-based ids would have made profiles fragile and hard to diff.</li>
+<li><strong>A digest is part of correctness.</strong> Compiler version, dialect, LÖVE mode, and sources have to match. Otherwise an old profile can quietly describe a different program.</li>
+<li><strong>An advisor can be deterministic.</strong> Fixed thresholds earned their place by being explainable and testable. I did not need a model to skip a probe that fell back 999 times out of 1000.</li>
+<li><strong>Output parity is the gate.</strong> The skipped shortcut still lands in the same canonical helper. Correctness tests compare behavior, not vibes.</li>
+</ol>
+<p>If any one of those had been missing, I would not have kept the advisor.</p>
+<hr>
+</section>
+<section id="advisor-2-memory-risk-ranking-still-on-paper" class="level2">
+<h2 class="anchored" data-anchor-id="advisor-2-memory-risk-ranking-still-on-paper">Advisor 2: memory-risk ranking, still on paper</h2>
+<p>The second advisor exists because profiling and safety are both big parts of this project. I want to find likely memory trouble early, but I do not want a model deciding that a program is clean.</p>
+<p>Windows makes that boundary especially clear. LeakSanitizer is not supported in this toolchain. The Windows harness uses forced-GC checkpoints and private bytes, with a lower-envelope condition because heaps commit and decommit during normal churn. Linux can use LSan and Valgrind. Those are different kinds of evidence, and neither is a mathematical proof of zero leaks.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/evidence-ladder.svg" class="img-fluid figure-img"></p>
+<figcaption>Evidence has to climb a ladder before it can even be ranked</figcaption>
+</figure>
+</div>
+<section id="what-the-advisor-would-look-at" class="level3">
+<h3 class="anchored" data-anchor-id="what-the-advisor-would-look-at">What the advisor would look at</h3>
+<p>The smallest version extracts features offline from emitted LLVM IR text and joins them with normalized sanitizer and leak summaries. No new LLVM pass, no runtime instrumentation, and no change to generated code.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Feature family</th>
+<th>Examples</th>
+<th>Why it is interesting</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Allocation</td>
+<td><code>lr_box_new</code>, <code>lr_closure_new</code>, <code>lr_table_new</code></td>
+<td>where lifetime pressure starts</td>
+</tr>
+<tr class="even">
+<td>Mutation</td>
+<td><code>lr_table_seti</code>, <code>lr_table_rawset</code>, <code>lr_setindex</code></td>
+<td>retention through tables</td>
+</tr>
+<tr class="odd">
+<td>Results and varargs</td>
+<td><code>lr_ret_array</code>, <code>lr_ret_spread</code>, <code>lr_call_ext</code>, <code>lr_va_get</code></td>
+<td>temporary arrays with less obvious owners</td>
+</tr>
+<tr class="even">
+<td>Error sites</td>
+<td><code>store ptr @sN, ptr @lr_site</code> inside loops</td>
+<td>error paths can hide skipped cleanup</td>
+</tr>
+<tr class="odd">
+<td>Global retention</td>
+<td><code>lr_getglobal_c</code>, <code>lr_setglobal_c</code>, module registration</td>
+<td>objects live past the local scope</td>
+</tr>
+<tr class="even">
+<td>Coroutines</td>
+<td>create/resume/yield plus allocation in loops</td>
+<td>lifetime crosses a suspend boundary</td>
+</tr>
+<tr class="odd">
+<td>Deterministic evidence</td>
+<td>normalized ASan/LSan/Valgrind/growth results</td>
+<td>labels, not guesses</td>
+</tr>
+</tbody>
+</table>
+<p>Ground truth would come only from sanitizer findings, LSan/Valgrind findings, and growth-check failures. Training splits would happen by whole workload, not by individual site. Otherwise the same program leaks into both training and test sets and the model learns the workload instead of the risk.</p>
+</section>
+<section id="the-model-shape-i-would-try-first" class="level3">
+<h3 class="anchored" data-anchor-id="the-model-shape-i-would-try-first">The model shape I would try first</h3>
+<p>Start small:</p>
+<ol type="1">
+<li>regularized logistic regression;</li>
+<li>a small gradient-boosted tree model only if labels justify it;</li>
+<li>a versioned artifact with schema, feature digest, compiler/runtime digests, and calibration data.</li>
+</ol>
+<p>The artifact has to be small enough to inspect and old enough to expire. A model/schema/digest mismatch is not a warning to ignore. It is a failure to use.</p>
+</section>
+<section id="the-interface-would-be-opt-in" class="level3">
+<h3 class="anchored" data-anchor-id="the-interface-would-be-opt-in">The interface would be opt-in</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mode</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>off</code></td>
+<td>default; no report, no behavior change</td>
+</tr>
+<tr class="even">
+<td><code>rank</code></td>
+<td>write a JSON report; never gate CI</td>
+</tr>
+<tr class="odd">
+<td><code>strict</code></td>
+<td>run extra deterministic checks and fail on missing/stale evidence</td>
+</tr>
+</tbody>
+</table>
+<p><code>strict</code> does not mean “the model approves this build”. It means “ask the deterministic tools more questions, and fail closed if their evidence is not there”. Any finding still fails regardless of score.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/memory-decision-boundary.svg" class="img-fluid figure-img"></p>
+<figcaption>A score changes order, not truth</figcaption>
+</figure>
+</div>
+<p>The report language would be just as constrained as the code:</p>
+<pre class="text"><code>Suspicious allocation site
+├── deterministic finding?  -&gt; fail, regardless of score
+├── evidence stale/missing? -&gt; fail closed in strict mode
+├── enough evidence?        -&gt; rank for review
+└── no finding, weak rank   -&gt; still not "safe"; just not next in line</code></pre>
+<p>I do not want the words “safe” or “approved” in that report. “Ranked for review” and “needs deterministic follow-up” are slower to read, but they do not make a promise the tool cannot keep.</p>
+<hr>
+</section>
+</section>
+<section id="why-let-ml-near-this-at-all" class="level2">
+<h2 class="anchored" data-anchor-id="why-let-ml-near-this-at-all">Why let ML near this at all</h2>
+<p>Because ranking is not judging.</p>
+<p>A deterministic leak harness can tell me that a workload grew across repeated runs. LSan can tell me a pointer was definitely leaked. Valgrind can tell me about invalid access and leak classes. What they do not give me is a cheap, stable ordering of hundreds of sites in a large generated program.</p>
+<p>A model could make that ordering less arbitrary. The cost of a false positive is that a human looks at a site. The cost of a false negative is that we do not run the next check on that site, while the deterministic tools still run later. The cost of a false <em>safe claim</em> is unacceptable, so that output is not in the vocabulary.</p>
+<p>That is the difference between an advisor and an authority.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/advisor-learning-loop.svg" class="img-fluid figure-img"></p>
+<figcaption>The learning loop is about trust, not larger models</figcaption>
+</figure>
+</div>
+<hr>
+</section>
+<section id="what-the-learning-was" class="level2">
+<h2 class="anchored" data-anchor-id="what-the-learning-was">What the learning was</h2>
+<p>The biggest lesson is that an advisor is most useful when its power is tiny.</p>
+<p>The shipped advisor changes one optional probe. It has fixed thresholds, a versioned profile, source-line ids, and a canonical fallback. It cannot touch metatables, coercion, errors, Lua 5.1 versus 5.4 number rules, multiple returns, varargs, or the emitted IR when disabled. Because its blast radius is small, I can trust what it does.</p>
+<p>The designed memory advisor is even more constrained on paper. It would rank work for humans and deterministic tools. It would not train inside the build, change codegen, remove guards, alter the ABI or layout, become a raw-log model, or approve a release. I have not written it because the labels are not good enough yet. That is a feature of the plan, not a delay in the marketing.</p>
+<p>Plain Lua stays the contract through all of this. No pragmas, typed arrays, <code>ffi</code>, special calling conventions, or “write Lua the way the compiler likes”. If a fast path cannot keep that contract, it does not ship.</p>
+<p>So when I say advisor, I mean a tool that says one of three things:</p>
+<ul>
+<li>“this optional shortcut did not pay for itself; use the canonical helper”;</li>
+<li>“this site is worth checking next”;</li>
+<li>“I do not know”.</li>
+</ul>
+<p>I do not mean “trust me”.</p>
+<hr>
+<p>For the measurements that made the threshold meaningful, see <a href="../stability-over-bragging-rights/">Stability Over Bragging Rights</a>. For the guard machinery around it, see <a href="../dynamic-values-without-pragmas/">Making Dynamic Lua Values Fast Without Asking Programmers to Help</a>. For the leak lanes and the trace that changed the draw-call plan, see <a href="../draw-calls-and-memory-boundaries/">Draw-Call Detective Work and the Memory Safety Boundary</a>.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>devlog</category>
+  <category>programming</category>
+  <category>compilers</category>
+  <category>ml</category>
+  <guid>https://flushwhy.github.io/posts/advisors-and-what-they-learned/</guid>
+  <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
+</item>
+<item>
   <title>Making Dynamic Lua Values Fast Without Asking Programmers to Help</title>
   <link>https://flushwhy.github.io/posts/dynamic-values-without-pragmas/</link>
   <description><![CDATA[ 
@@ -1305,494 +1960,6 @@ font-style: inherit;">))</span></span></code></pre></div></div>
   <category>programming</category>
   <category>compilers</category>
   <guid>https://flushwhy.github.io/posts/dynamic-values-without-pragmas/</guid>
-  <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>Stability Over Bragging Rights</title>
-  <link>https://flushwhy.github.io/posts/stability-over-bragging-rights/</link>
-  <description><![CDATA[ 
-
-
-
-
-<p>I have a notes file full of benchmarks where luacomp looks good. Some of those numbers are useful. A few of them are mostly noise wearing a suit.</p>
-<p>The problem is not that the medians were wrong. It is that a median is a very small story to tell about a program that runs thousands of times in a game loop. If the distribution has a long tail, the median can be calm while the player sees a hitch. If the first run pays a one-time Windows cost, a single “before and after” screenshot can turn an environment event into a fake compiler result.</p>
-<p>So I stopped treating one number as the result. I added two stability harnesses and ran them long enough to be uncomfortable: 51 runs for the usual check, 201 runs when I wanted to stop arguing with noise.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/warmup-timeline.svg" class="img-fluid figure-img"></p>
-<figcaption>Warm-up separates a cold artifact from steady state</figcaption>
-</figure>
-</div>
-<section id="the-number-that-was-not-real" class="level2">
-<h2 class="anchored" data-anchor-id="the-number-that-was-not-real">The number that was not real</h2>
-<p>The first stability pass had 51 runs per workload, no warm-up, and a very impressive amount of variance: 180–292% CV, with maxima between 95 ms and 427 ms. That is not a compiler signal. That is a freshly written executable getting introduced to Windows.</p>
-<p>When I isolated a single new binary, the shape was obvious:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Run</th>
-<th style="text-align: right;">Time</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>first run after build</td>
-<td style="text-align: right;">91.6 ms</td>
-</tr>
-<tr class="even">
-<td>next runs</td>
-<td style="text-align: right;">4.8–5.2 ms</td>
-</tr>
-</tbody>
-</table>
-<p>The first run was doing AV scanning, page-cache work, and whatever else the OS decides to do when a new file appears. The next runs were the program I actually wanted to measure.</p>
-<p>This is why the harness now warms both engines before it records anything. It does not average the cold start into the answer. It throws that run away and says so out loud.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb1-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Generalized commands; point these at your own toolchain.</span></span>
-<span id="cb1-2"><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$env</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">LUACOMP</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"&lt;path to luacomp&gt;"</span></span>
-<span id="cb1-3"><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$env</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">LUAJIT</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"&lt;path to luajit&gt;"</span></span>
-<span id="cb1-4">powershell <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>NoProfile <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>ExecutionPolicy Bypass <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>File <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span>\tests\stability<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ps1</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>Repeat <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">201</span></span></code></pre></div></div>
-<hr>
-</section>
-<section id="what-i-actually-report-now" class="level2">
-<h2 class="anchored" data-anchor-id="what-i-actually-report-now">What I actually report now</h2>
-<p><code>tests/stability.ps1</code> launches each benchmark many times per engine, with a high-resolution stopwatch around the process. Process startup is included for both engines, so the comparison is fair, but the absolute number is not a pure Lua number.<sup>1</sup></p>
-<p>For each engine it reports:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Field</th>
-<th>Why I care</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>median</td>
-<td>The usual steady-state answer.</td>
-</tr>
-<tr class="even">
-<td>p95 / p99</td>
-<td>What the slow tail looks like before the worst case.</td>
-</tr>
-<tr class="odd">
-<td>max</td>
-<td>The one run a person is most likely to remember.</td>
-</tr>
-<tr class="even">
-<td>stddev and CV</td>
-<td>Whether the median is sitting on a narrow or wide pile.</td>
-</tr>
-<tr class="odd">
-<td>tail ratio</td>
-<td><code>max / median</code>; a compact way to spot a long right side.</td>
-</tr>
-<tr class="even">
-<td>outliers</td>
-<td>Counts above <code>median * 1.5</code>.</td>
-</tr>
-</tbody>
-</table>
-<p>The harness also separates the labels. A workload can be slower and still be stable. Calling that “unstable” would be dishonest, because slowness and unpredictability are different failures.</p>
-<p>The actual gate is deliberately plain:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb2-1"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-gt</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10.0</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-and</span></span>
-<span id="cb2-2">    <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-gt</span> <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$jitStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span></span>
-<span id="cb2-3">  <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$stability</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"unstable"</span></span>
-<span id="cb2-4"><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span></span>
-<span id="cb2-5"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">elseif</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">Tail</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-gt</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">[</span>math<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">]::</span>Max<span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">,</span> <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$jitStats</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">Tail</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">))</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span></span>
-<span id="cb2-6">  <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$stability</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tail"</span></span>
-<span id="cb2-7"><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span></span>
-<span id="cb2-8"></span>
-<span id="cb2-9"><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"same"</span></span>
-<span id="cb2-10"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$ratio</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-gt</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.25</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span> <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"slower"</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span></span>
-<span id="cb2-11"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">elseif</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">(</span><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$ratio</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-lt</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.8</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">{</span> <span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"faster"</span> <span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">}</span></span></code></pre></div></div>
-<p>No model, no vibe, no “looks fine to me”. Just thresholds I can explain.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/stability-map.svg" class="img-fluid figure-img"></p>
-<figcaption>Speed and stability are separate axes</figcaption>
-</figure>
-</div>
-<p>That little map is the mental model I wish I had written down earlier. The goal is not merely the left side or the right side. It is the top-right box: fast and steady. A slow-but-steady result is a known cost I can park. A fast-but-spiky result is usually a measurement bug waiting to be found.</p>
-<hr>
-</section>
-<section id="luajit-variance-is-part-of-the-comparison" class="level2">
-<h2 class="anchored" data-anchor-id="luajit-variance-is-part-of-the-comparison">LuaJIT variance is part of the comparison</h2>
-<p>One thing I did not expect was how useful it was to watch LuaJIT’s variance too. LuaJIT is not a constant-time oracle. On this machine it has its own warm-up behavior and its own tails.</p>
-<p>A clean 51-run interleaved pass showed luacomp faster on <code>len_loop</code>, <code>loop_limit</code>, <code>sort_cmp</code>, <code>typed_call</code>, and <code>upvalue_values</code>. It also showed two real gaps:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Workload</th>
-<th style="text-align: right;">luacomp median</th>
-<th style="text-align: right;">LuaJIT median</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>field_access</td>
-<td style="text-align: right;">19.45 ms</td>
-<td style="text-align: right;">7.66 ms</td>
-</tr>
-<tr class="even">
-<td>dynamic_values</td>
-<td style="text-align: right;">12.54 ms</td>
-<td style="text-align: right;">7.70 ms</td>
-</tr>
-</tbody>
-</table>
-<p>Those gaps are real, but they are not the same thing as instability. The stability label stayed separate.</p>
-<p>Then I ran the long pass on <code>field_access</code>:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Engine</th>
-<th style="text-align: right;">Median</th>
-<th style="text-align: right;">CV</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>luacomp</td>
-<td style="text-align: right;">20.81 ms</td>
-<td style="text-align: right;">10.7%</td>
-</tr>
-<tr class="even">
-<td>LuaJIT</td>
-<td style="text-align: right;">8.55 ms</td>
-<td style="text-align: right;">14.4%</td>
-</tr>
-</tbody>
-</table>
-<p>The log recorded 0/1/4 outliers across the reported tail columns. The speed gap was still there, about 2.44x. The variance and tail behavior, though, were LuaJIT-like. In fact LuaJIT’s CV was higher in that pass.</p>
-<p>That does not make the gap disappear. It means the next fix is a compiler problem, not a harness problem. I would rather know that distinction before spending a week chasing a ghost.</p>
-<hr>
-</section>
-<section id="isolating-game-lua-from-the-renderer" class="level2">
-<h2 class="anchored" data-anchor-id="isolating-game-lua-from-the-renderer">Isolating game Lua from the renderer</h2>
-<p>Whole-game benchmarks were lying in a different way. The software renderer dominated them, so changes to Lua execution barely moved the number. Captured game-loop timings went from 12,925.9 ms to 12,895.0 ms for Lumen Vault and from 1,342.3 ms to 1,316.5 ms for Starfall after a real arithmetic fast path. That is a tiny end-to-end change because rasterization is the main character.</p>
-<p>So I built a no-op LÖVE stub instead.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/stub-isolation.svg" class="img-fluid figure-img"></p>
-<figcaption>The no-op stub isolates Lua logic</figcaption>
-</figure>
-</div>
-<p>The same copied game sources and the same <code>driver.lua</code> run under both engines. The stub:</p>
-<ul>
-<li>replaces drawing and audio with no-ops;</li>
-<li>fixes <code>math.random</code> to the same Lehmer stream for both engines;</li>
-<li>counts draw calls instead of drawing them;</li>
-<li>prints <code>DRAWS</code> so the harness can check that both engines did the same work.</li>
-</ul>
-<p>The luacomp driver is built with <code>--no-love --lua 5.1</code>; LuaJIT runs the same plain Lua driver. If the draw counts do not match, the timing result is not a comparison. It is two different programs wearing the same name.</p>
-<p>The long game pass used 201 runs at 300 frames, after three warm-ups:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 13%">
-<col style="width: 18%">
-<col style="width: 18%">
-<col style="width: 18%">
-<col style="width: 18%">
-<col style="width: 13%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Mode</th>
-<th style="text-align: right;">luacomp median</th>
-<th style="text-align: right;">LuaJIT median</th>
-<th style="text-align: right;">luacomp CV</th>
-<th style="text-align: right;">LuaJIT CV</th>
-<th>Outliers</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>idle</td>
-<td style="text-align: right;">37.45 ms</td>
-<td style="text-align: right;">23.56 ms</td>
-<td style="text-align: right;">6.3%</td>
-<td style="text-align: right;">10.3%</td>
-<td>0 / 0</td>
-</tr>
-<tr class="even">
-<td>demo</td>
-<td style="text-align: right;">38.92 ms</td>
-<td style="text-align: right;">31.00 ms</td>
-<td style="text-align: right;">7.6%</td>
-<td style="text-align: right;">9.8%</td>
-<td>0 / 0</td>
-</tr>
-</tbody>
-</table>
-<p>So the Lumen Lua logic was more stable than LuaJIT on this machine, while still being 1.59x slower in idle and 1.26x slower in demo. I parked that speed gap on purpose. The user asked for stability coverage, and honestly, this was the more informative result.</p>
-<hr>
-</section>
-<section id="why-software-rendering-stayed-out" class="level2">
-<h2 class="anchored" data-anchor-id="why-software-rendering-stayed-out">Why software rendering stayed out</h2>
-<p>I did not exclude the software renderer because it was inconvenient. I excluded it because it answers a different question.</p>
-<p>The headless renderer is useful for end-to-frame checks: it proved that rendered frame 300 was byte-identical before and after one compiler change, for both games. That is a great correctness gate.</p>
-<p>It is a bad lens for Lua stability because:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Question</th>
-<th>Right harness</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Did the final frame stay identical?</td>
-<td>Headless software renderer</td>
-</tr>
-<tr class="even">
-<td>Is Lua execution stable across runs?</td>
-<td>No-op stub + 201-run sweep</td>
-</tr>
-<tr class="odd">
-<td>Where does whole-game time actually go?</td>
-<td>Both, and compare them</td>
-</tr>
-<tr class="even">
-<td>Does LuaJIT run the same draw workload?</td>
-<td>Stub with draw-count gate</td>
-</tr>
-</tbody>
-</table>
-<p>The renderer also creates a tempting but wrong conclusion: “the compiler did nothing”. What it really means is “the compiler’s change is small compared to filling pixels”. Those are different sentences.</p>
-<p>The stub keeps argument construction, <code>table.sort</code>, coroutines, module state, and temporary tables. That is where the remaining whole-game gap lives. With drawing disabled, the three-engine comparison brings Lumen much closer; the big remaining cost is not boxed arithmetic.</p>
-<hr>
-</section>
-<section id="the-decision-tree-i-use-now" class="level2">
-<h2 class="anchored" data-anchor-id="the-decision-tree-i-use-now">The decision tree I use now</h2>
-<pre class="text"><code>Is the binary freshly written?
-├── yes → warm it up, then measure; never report run 1 as steady state
-└── no
-   ├── Did both engines do the same work?
-   │   ├── no  → stop; fix the workload or the stub
-   │   └── yes → continue
-   ├── Is CV or tail clearly worse than the baseline?
-   │   ├── yes → stability bug; inspect the harness before the compiler
-   │   └── no  → distribution is comparable
-   └── Is the median still slower?
-       ├── yes → real speed gap; park it as compiler work
-       └── no  → log the win, but keep the tails attached</code></pre>
-<p>The important branch is near the top. A work mismatch invalidates the timing before I even look at milliseconds.</p>
-<hr>
-</section>
-<section id="what-i-still-do-not-know" class="level2">
-<h2 class="anchored" data-anchor-id="what-i-still-do-not-know">What I still do not know</h2>
-<p>This is one Windows toolchain, one machine, and a handful of workloads. I am not claiming these numbers are universal. AV settings, power management, page-cache state, and CPU frequency can all move the shape.</p>
-<p>I also do not know yet whether the <code>field_access</code> gap is one missing representation decision or several small ones. The Stage 5 probe and Stage 7 advisor helped a little, but the honest answer is that equal-content string keys, baked tables, and boxed values still cost more than I want.</p>
-<p>What I do know is cleaner than before:</p>
-<ul>
-<li>Cold starts are not compiler regressions.</li>
-<li>LuaJIT variance is measured, not assumed away.</li>
-<li>Speed and stability are separate labels.</li>
-<li>A no-op stub can isolate Lua work without pretending draw calls do not exist.</li>
-<li>201 runs turn “I think this is noise” into a distribution I can discuss.</li>
-</ul>
-<p>A single median is a brag. A distribution is an engineering log. I would rather write the second one.</p>
-
-
-</section>
-
-
-<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>
-
-<ol>
-<li id="fn1"><p>The harness includes process startup for both engines on purpose. It makes the absolute numbers less flattering and the comparison more honest.↩︎</p></li>
-</ol>
-</section></div> ]]></description>
-  <category>devlog</category>
-  <category>programming</category>
-  <category>performance</category>
-  <guid>https://flushwhy.github.io/posts/stability-over-bragging-rights/</guid>
   <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
 </item>
 <item>
@@ -2361,400 +2528,696 @@ font-style: inherit;">--valgrind</span></span></code></pre></div></div>
   <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
 </item>
 <item>
-  <title>What the Advisors Are Actually Doing</title>
-  <link>https://flushwhy.github.io/posts/advisors-and-what-they-learned/</link>
+  <title>Stability Over Bragging Rights</title>
+  <link>https://flushwhy.github.io/posts/stability-over-bragging-rights/</link>
   <description><![CDATA[ 
 
 
 
 
-<p>I keep using the word <em>advisor</em>, so it deserves its own note. I do not have a model that decides Lua is safe. I do not have a compiler that approves itself. What I have is one small deterministic advisor that shipped, and one memory-risk advisor that exists only as a design document.</p>
-<p>That distinction is the whole point.</p>
-<p>An advisor can make a narrow choice between paths that are already correct. It cannot invent a new correctness rule, delete a guard because a score looked good, or tell a CI job that a memory finding is fine. The deterministic runtime and the sanitizer/leak tools still own those answers.</p>
-<blockquote class="blockquote">
-<p>An advisor chooses among legal paths. It is not the authority on whether the path is legal.</p>
-</blockquote>
+<p>I have a notes file full of benchmarks where luacomp looks good. Some of those numbers are useful. A few of them are mostly noise wearing a suit.</p>
+<p>The problem is not that the medians were wrong. It is that a median is a very small story to tell about a program that runs thousands of times in a game loop. If the distribution has a long tail, the median can be calm while the player sees a hitch. If the first run pays a one-time Windows cost, a single “before and after” screenshot can turn an environment event into a fake compiler result.</p>
+<p>So I stopped treating one number as the result. I added two stability harnesses and ran them long enough to be uncomfortable: 51 runs for the usual check, 201 runs when I wanted to stop arguing with noise.</p>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/advisor-family.svg" class="img-fluid figure-img"></p>
-<figcaption>One family, two very different jobs</figcaption>
+<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/warmup-timeline.svg" class="img-fluid figure-img"></p>
+<figcaption>Warm-up separates a cold artifact from steady state</figcaption>
 </figure>
 </div>
-<hr>
-<section id="two-advisors-not-one" class="level2">
-<h2 class="anchored" data-anchor-id="two-advisors-not-one">Two advisors, not one</h2>
-<p>It is easy to collapse these into “the AI part of the compiler”. That would be wrong, and it would make the shipped code sound more magical than it is.</p>
+<section id="the-number-that-was-not-real" class="level2">
+<h2 class="anchored" data-anchor-id="the-number-that-was-not-real">The number that was not real</h2>
+<p>The first stability pass had 51 runs per workload, no warm-up, and a very impressive amount of variance: 180–292% CV, with maxima between 95 ms and 427 ms. That is not a compiler signal. That is a freshly written executable getting introduced to Windows.</p>
+<p>When I isolated a single new binary, the shape was obvious:</p>
 <table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
 <thead>
 <tr class="header">
-<th></th>
-<th>Stage 7 guard-outcome advisor</th>
-<th>Stage 8 memory-risk advisor</th>
+<th>Run</th>
+<th style="text-align: right;">Time</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>Status</td>
-<td>implemented and tested</td>
-<td>design only</td>
+<td>first run after build</td>
+<td style="text-align: right;">91.6 ms</td>
 </tr>
 <tr class="even">
-<td>Input</td>
-<td>hit/fall counters from real runs</td>
-<td>emitted IR features plus normalized deterministic evidence</td>
-</tr>
-<tr class="odd">
-<td>Decision</td>
-<td>skip an optional inline string probe</td>
-<td>rank sites and choose the next check</td>
-</tr>
-<tr class="even">
-<td>Learning</td>
-<td>none at runtime; fixed thresholds</td>
-<td>possible small offline model, not implemented</td>
-</tr>
-<tr class="odd">
-<td>Authority</td>
-<td>none over semantics</td>
-<td>none over semantics</td>
-</tr>
-<tr class="even">
-<td>Default IR</td>
-<td>unchanged</td>
-<td>unchanged when off</td>
+<td>next runs</td>
+<td style="text-align: right;">4.8–5.2 ms</td>
 </tr>
 </tbody>
 </table>
-<p>Calling both of them advisors is intentional. Calling both of them machine learning would not be.</p>
-<p>The Stage 7 advisor is a fixed rule over measured guard outcomes. The Stage 8 idea might use a small model later, but only as a triage queue. Neither one is allowed to say “safe”.</p>
+<p>The first run was doing AV scanning, page-cache work, and whatever else the OS decides to do when a new file appears. The next runs were the program I actually wanted to measure.</p>
+<p>This is why the harness now warms both engines before it records anything. It does not average the cold start into the answer. It throws that run away and says so out loud.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb1-1"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># Generalized commands; point these at your own toolchain.</span></span>
+<span id="cb1-2"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$env</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">LUACOMP</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"&lt;path to luacomp&gt;"</span></span>
+<span id="cb1-3"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$env</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">LUAJIT</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"&lt;path to luajit&gt;"</span></span>
+<span id="cb1-4">powershell <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>NoProfile <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>ExecutionPolicy Bypass <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>File <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>\tests\stability<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ps1</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>Repeat <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">201</span></span></code></pre></div></div>
 <hr>
 </section>
-<section id="advisor-1-the-profiler-that-only-deletes-a-shortcut" class="level2">
-<h2 class="anchored" data-anchor-id="advisor-1-the-profiler-that-only-deletes-a-shortcut">Advisor 1: the profiler that only deletes a shortcut</h2>
-<p>By Stage 7, one guarded choice had started to look silly. The shared inline string-field probe reads an object field once, then tries a cheap pointer identity check on a string key. If the pointer matches, it uses a native shortcut. If it does not, it calls the canonical <code>lr_index</code>, which handles metatables, equal-content strings, coercion, and errors.</p>
-<p>That is a good shape when the pointer matches. It is dead weight when it never matches.</p>
-<p>Baked tables rebuild string keys with <code>str_new</code>. A key that was a compile-time constant in source therefore has a different <code>LStr</code> pointer from the runtime key. The probe was correct, but every inline probe in those tables fell back. I could have guessed that. Instead I made the compiler measure it.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/profile-pipeline.svg" class="img-fluid figure-img"></p>
-<figcaption>Guard outcomes become a versioned profile, not a vague hunch</figcaption>
-</figure>
-</div>
-<section id="what-the-training-build-emits" class="level3">
-<h3 class="anchored" data-anchor-id="what-the-training-build-emits">What the training build emits</h3>
-<p><code>LUACOMP_PROFILE=&lt;path&gt;</code> builds a training binary. That binary calls <code>lr_profile_init</code> once at entry and <code>lr_profile_event(id, hit|fall)</code> at every inline string probe. At exit it dumps a small, sorted text file:</p>
-<pre class="text"><code>luacomp-profile-v1
-&lt;source-digest&gt;
-142   0   418
-287   5   611</code></pre>
-<p>The rows are <code>id hits falls</code>. Ids are source lines, not pointers or hash-table order. That is boring on purpose: the id does not move when an advisor decision changes emission. The digest covers the compiler version, Lua dialect, LÖVE mode, and all source texts.</p>
-<p>Generalized usage:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># collect guard outcomes</span></span>
-<span id="cb2-2"><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">LUACOMP_PROFILE</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>guard-profile.txt <span class="ex" style="color: null;
-background-color: null;
-font-style: inherit;">luacomp</span> build game.lua</span>
-<span id="cb2-3"></span>
-<span id="cb2-4"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># consume them</span></span>
-<span id="cb2-5"><span class="va" style="color: #111111;
-background-color: null;
-font-style: inherit;">LUACOMP_ADVISOR</span><span class="op" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">=</span>auto <span class="ex" style="color: null;
-background-color: null;
-font-style: inherit;">luacomp</span> build game.lua</span></code></pre></div></div>
-<p><code>LUACOMP_ADVISOR=conservative</code> skips the optional probe without a profile. It is useful for correctness checks and bisecting. A normal build emits no counters at all.</p>
-</section>
-<section id="the-decision-is-deliberately-dumb" class="level3">
-<h3 class="anchored" data-anchor-id="the-decision-is-deliberately-dumb">The decision is deliberately dumb</h3>
-<p>The actual rule is a handful of lines:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode ocaml code-with-copy"><code class="sourceCode ocaml"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+<section id="what-i-actually-report-now" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-actually-report-now">What I actually report now</h2>
+<p><code>tests/stability.ps1</code> launches each benchmark many times per engine, with a high-resolution stopwatch around the process. Process startup is included for both engines, so the comparison is fair, but the absolute number is not a pure Lua number.<sup>1</sup></p>
+<p>For each engine it reports:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Why I care</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>median</td>
+<td>The usual steady-state answer.</td>
+</tr>
+<tr class="even">
+<td>p95 / p99</td>
+<td>What the slow tail looks like before the worst case.</td>
+</tr>
+<tr class="odd">
+<td>max</td>
+<td>The one run a person is most likely to remember.</td>
+</tr>
+<tr class="even">
+<td>stddev and CV</td>
+<td>Whether the median is sitting on a narrow or wide pile.</td>
+</tr>
+<tr class="odd">
+<td>tail ratio</td>
+<td><code>max / median</code>; a compact way to spot a long right side.</td>
+</tr>
+<tr class="even">
+<td>outliers</td>
+<td>Counts above <code>median * 1.5</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>The harness also separates the labels. A workload can be slower and still be stable. Calling that “unstable” would be dishonest, because slowness and unpredictability are different failures.</p>
+<p>The actual gate is deliberately plain:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb2-1"><span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
-font-style: inherit;">let</span> should_skip_entry entry =</span>
-<span id="cb3-2">  <span class="kw" style="color: #003B4F;
+font-style: inherit;">if</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-gt</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10.0</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-and</span></span>
+<span id="cb2-2">    <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-gt</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$jitStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">CV</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb2-3">  <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$stability</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"unstable"</span></span>
+<span id="cb2-4"><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span>
+<span id="cb2-5"><span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
-font-style: inherit;">let</span> total = entry.hits + entry.falls <span class="kw" style="color: #003B4F;
+font-style: inherit;">elseif</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$compilerStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Tail</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-gt</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">[</span>math<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">]::</span>Max<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">,</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$jitStats</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Tail</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">))</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb2-6">  <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$stability</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"tail"</span></span>
+<span id="cb2-7"><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span>
+<span id="cb2-8"></span>
+<span id="cb2-9"><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"same"</span></span>
+<span id="cb2-10"><span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
-font-style: inherit;">in</span></span>
-<span id="cb3-3">  entry.falls &gt;= <span class="dv" style="color: #AD0000;
+font-style: inherit;">if</span> <span class="op" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">100</span> &amp;&amp; entry.falls * <span class="dv" style="color: #AD0000;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
 background-color: null;
-font-style: inherit;">20</span> &gt; total * <span class="dv" style="color: #AD0000;
+font-style: inherit;">$ratio</span> <span class="op" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">19</span></span></code></pre></div></div>
-<p>In plain words: skip only when there are at least 100 samples and more than 95% of them fall back. There are no learned weights in the shipped compiler. No model is embedded in <code>build</code> or <code>emit-ir</code>. A high fallback count does not prove a fast path is wrong; it only proves that this optional shortcut is not paying for itself at that site.</p>
-<p>The most important word there is <em>optional</em>. Skipping the inline probe does not remove a guard. The canonical <code>lr_index</code> still runs and still owns all Lua semantics.</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Mode</th>
-<th>Emitted behavior</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>default</td>
-<td>inline probe kept, no counters</td>
-</tr>
-<tr class="even">
-<td>training</td>
-<td>counters emitted, decision not applied</td>
-</tr>
-<tr class="odd">
-<td><code>auto</code> with valid profile</td>
-<td>selected probes skipped, canonical helper kept</td>
-</tr>
-<tr class="even">
-<td><code>auto</code> with stale/malformed profile</td>
-<td>warning, default emission</td>
-</tr>
-<tr class="odd">
-<td><code>conservative</code></td>
-<td>all optional probes skipped without needing a profile</td>
-</tr>
-</tbody>
-</table>
-<p>Stale, truncated, unknown-version, missing, or malformed profiles warn and fall back to today’s exact emission. If the evidence is not trustworthy, the compiler does not get clever.</p>
-</section>
-<section id="what-it-bought" class="level3">
-<h3 class="anchored" data-anchor-id="what-it-bought">What it bought</h3>
-<p>The checks mattered more than the speed number:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Gate</th>
-<th>Result</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Default IR</td>
-<td>byte-identical to the previous stage</td>
-</tr>
-<tr class="even">
-<td>Full suite</td>
-<td>45 passed, 2 known failures, in default and conservative modes</td>
-</tr>
-<tr class="odd">
-<td><code>tests/advisor.ps1</code></td>
-<td>all forced-decision checks passed</td>
-</tr>
-<tr class="even">
-<td><code>field_access</code>, 11 interleaved runs each</td>
-<td>19.7 ms to 18.3 ms median</td>
-</tr>
-<tr class="odd">
-<td>Game benchmark</td>
-<td>early -0.3%/+1.6%, repeat +0.6%/+0.2%; called noise</td>
-</tr>
-<tr class="even">
-<td>ASan and ASan+UBSan</td>
-<td>6 passed / 0 failed</td>
-</tr>
-</tbody>
-</table>
-<p>The <code>field_access</code> win was believable because the profile explained it. The game result was not a win, and I said so. Default IR was unchanged, so a sub-percent move there was not a compiler victory. It was the same lesson the stability harness kept teaching me: a number without a distribution is a story, not evidence.</p>
-<hr>
-</section>
-</section>
-<section id="what-stage-7-actually-taught-me" class="level2">
-<h2 class="anchored" data-anchor-id="what-stage-7-actually-taught-me">What Stage 7 actually taught me</h2>
-<p>The useful learning was not “profiles make code faster”. It was more specific.</p>
-<ol type="1">
-<li><strong>A guard has a hit rate.</strong> A cheap check is not cheap if it misses every time. That sounds obvious, but it only became actionable once I counted outcomes at the exact source site.</li>
-<li><strong>A boring id is a feature.</strong> Source lines survived advisor decisions. Pointer-based ids would have made profiles fragile and hard to diff.</li>
-<li><strong>A digest is part of correctness.</strong> Compiler version, dialect, LÖVE mode, and sources have to match. Otherwise an old profile can quietly describe a different program.</li>
-<li><strong>An advisor can be deterministic.</strong> Fixed thresholds earned their place by being explainable and testable. I did not need a model to skip a probe that fell back 999 times out of 1000.</li>
-<li><strong>Output parity is the gate.</strong> The skipped shortcut still lands in the same canonical helper. Correctness tests compare behavior, not vibes.</li>
-</ol>
-<p>If any one of those had been missing, I would not have kept the advisor.</p>
-<hr>
-</section>
-<section id="advisor-2-memory-risk-ranking-still-on-paper" class="level2">
-<h2 class="anchored" data-anchor-id="advisor-2-memory-risk-ranking-still-on-paper">Advisor 2: memory-risk ranking, still on paper</h2>
-<p>The second advisor exists because profiling and safety are both big parts of this project. I want to find likely memory trouble early, but I do not want a model deciding that a program is clean.</p>
-<p>Windows makes that boundary especially clear. LeakSanitizer is not supported in this toolchain. The Windows harness uses forced-GC checkpoints and private bytes, with a lower-envelope condition because heaps commit and decommit during normal churn. Linux can use LSan and Valgrind. Those are different kinds of evidence, and neither is a mathematical proof of zero leaks.</p>
+font-style: inherit;">-gt</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.25</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"slower"</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span>
+<span id="cb2-11"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">elseif</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">(</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$ratio</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-lt</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.8</span><span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">)</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">$speed</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"faster"</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span></span></code></pre></div></div>
+<p>No model, no vibe, no “looks fine to me”. Just thresholds I can explain.</p>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/evidence-ladder.svg" class="img-fluid figure-img"></p>
-<figcaption>Evidence has to climb a ladder before it can even be ranked</figcaption>
+<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/stability-map.svg" class="img-fluid figure-img"></p>
+<figcaption>Speed and stability are separate axes</figcaption>
 </figure>
 </div>
-<section id="what-the-advisor-would-look-at" class="level3">
-<h3 class="anchored" data-anchor-id="what-the-advisor-would-look-at">What the advisor would look at</h3>
-<p>The smallest version extracts features offline from emitted LLVM IR text and joins them with normalized sanitizer and leak summaries. No new LLVM pass, no runtime instrumentation, and no change to generated code.</p>
+<p>That little map is the mental model I wish I had written down earlier. The goal is not merely the left side or the right side. It is the top-right box: fast and steady. A slow-but-steady result is a known cost I can park. A fast-but-spiky result is usually a measurement bug waiting to be found.</p>
+<hr>
+</section>
+<section id="luajit-variance-is-part-of-the-comparison" class="level2">
+<h2 class="anchored" data-anchor-id="luajit-variance-is-part-of-the-comparison">LuaJIT variance is part of the comparison</h2>
+<p>One thing I did not expect was how useful it was to watch LuaJIT’s variance too. LuaJIT is not a constant-time oracle. On this machine it has its own warm-up behavior and its own tails.</p>
+<p>A clean 51-run interleaved pass showed luacomp faster on <code>len_loop</code>, <code>loop_limit</code>, <code>sort_cmp</code>, <code>typed_call</code>, and <code>upvalue_values</code>. It also showed two real gaps:</p>
 <table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
 <thead>
 <tr class="header">
-<th>Feature family</th>
-<th>Examples</th>
-<th>Why it is interesting</th>
+<th>Workload</th>
+<th style="text-align: right;">luacomp median</th>
+<th style="text-align: right;">LuaJIT median</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>Allocation</td>
-<td><code>lr_box_new</code>, <code>lr_closure_new</code>, <code>lr_table_new</code></td>
-<td>where lifetime pressure starts</td>
+<td>field_access</td>
+<td style="text-align: right;">19.45 ms</td>
+<td style="text-align: right;">7.66 ms</td>
 </tr>
 <tr class="even">
-<td>Mutation</td>
-<td><code>lr_table_seti</code>, <code>lr_table_rawset</code>, <code>lr_setindex</code></td>
-<td>retention through tables</td>
-</tr>
-<tr class="odd">
-<td>Results and varargs</td>
-<td><code>lr_ret_array</code>, <code>lr_ret_spread</code>, <code>lr_call_ext</code>, <code>lr_va_get</code></td>
-<td>temporary arrays with less obvious owners</td>
-</tr>
-<tr class="even">
-<td>Error sites</td>
-<td><code>store ptr @sN, ptr @lr_site</code> inside loops</td>
-<td>error paths can hide skipped cleanup</td>
-</tr>
-<tr class="odd">
-<td>Global retention</td>
-<td><code>lr_getglobal_c</code>, <code>lr_setglobal_c</code>, module registration</td>
-<td>objects live past the local scope</td>
-</tr>
-<tr class="even">
-<td>Coroutines</td>
-<td>create/resume/yield plus allocation in loops</td>
-<td>lifetime crosses a suspend boundary</td>
-</tr>
-<tr class="odd">
-<td>Deterministic evidence</td>
-<td>normalized ASan/LSan/Valgrind/growth results</td>
-<td>labels, not guesses</td>
+<td>dynamic_values</td>
+<td style="text-align: right;">12.54 ms</td>
+<td style="text-align: right;">7.70 ms</td>
 </tr>
 </tbody>
 </table>
-<p>Ground truth would come only from sanitizer findings, LSan/Valgrind findings, and growth-check failures. Training splits would happen by whole workload, not by individual site. Otherwise the same program leaks into both training and test sets and the model learns the workload instead of the risk.</p>
-</section>
-<section id="the-model-shape-i-would-try-first" class="level3">
-<h3 class="anchored" data-anchor-id="the-model-shape-i-would-try-first">The model shape I would try first</h3>
-<p>Start small:</p>
-<ol type="1">
-<li>regularized logistic regression;</li>
-<li>a small gradient-boosted tree model only if labels justify it;</li>
-<li>a versioned artifact with schema, feature digest, compiler/runtime digests, and calibration data.</li>
-</ol>
-<p>The artifact has to be small enough to inspect and old enough to expire. A model/schema/digest mismatch is not a warning to ignore. It is a failure to use.</p>
-</section>
-<section id="the-interface-would-be-opt-in" class="level3">
-<h3 class="anchored" data-anchor-id="the-interface-would-be-opt-in">The interface would be opt-in</h3>
+<p>Those gaps are real, but they are not the same thing as instability. The stability label stayed separate.</p>
+<p>Then I ran the long pass on <code>field_access</code>:</p>
 <table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
 <thead>
 <tr class="header">
-<th>Mode</th>
-<th>Meaning</th>
+<th>Engine</th>
+<th style="text-align: right;">Median</th>
+<th style="text-align: right;">CV</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td><code>off</code></td>
-<td>default; no report, no behavior change</td>
+<td>luacomp</td>
+<td style="text-align: right;">20.81 ms</td>
+<td style="text-align: right;">10.7%</td>
 </tr>
 <tr class="even">
-<td><code>rank</code></td>
-<td>write a JSON report; never gate CI</td>
-</tr>
-<tr class="odd">
-<td><code>strict</code></td>
-<td>run extra deterministic checks and fail on missing/stale evidence</td>
+<td>LuaJIT</td>
+<td style="text-align: right;">8.55 ms</td>
+<td style="text-align: right;">14.4%</td>
 </tr>
 </tbody>
 </table>
-<p><code>strict</code> does not mean “the model approves this build”. It means “ask the deterministic tools more questions, and fail closed if their evidence is not there”. Any finding still fails regardless of score.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/memory-decision-boundary.svg" class="img-fluid figure-img"></p>
-<figcaption>A score changes order, not truth</figcaption>
-</figure>
-</div>
-<p>The report language would be just as constrained as the code:</p>
-<pre class="text"><code>Suspicious allocation site
-├── deterministic finding?  -&gt; fail, regardless of score
-├── evidence stale/missing? -&gt; fail closed in strict mode
-├── enough evidence?        -&gt; rank for review
-└── no finding, weak rank   -&gt; still not "safe"; just not next in line</code></pre>
-<p>I do not want the words “safe” or “approved” in that report. “Ranked for review” and “needs deterministic follow-up” are slower to read, but they do not make a promise the tool cannot keep.</p>
+<p>The log recorded 0/1/4 outliers across the reported tail columns. The speed gap was still there, about 2.44x. The variance and tail behavior, though, were LuaJIT-like. In fact LuaJIT’s CV was higher in that pass.</p>
+<p>That does not make the gap disappear. It means the next fix is a compiler problem, not a harness problem. I would rather know that distinction before spending a week chasing a ghost.</p>
 <hr>
 </section>
-</section>
-<section id="why-let-ml-near-this-at-all" class="level2">
-<h2 class="anchored" data-anchor-id="why-let-ml-near-this-at-all">Why let ML near this at all</h2>
-<p>Because ranking is not judging.</p>
-<p>A deterministic leak harness can tell me that a workload grew across repeated runs. LSan can tell me a pointer was definitely leaked. Valgrind can tell me about invalid access and leak classes. What they do not give me is a cheap, stable ordering of hundreds of sites in a large generated program.</p>
-<p>A model could make that ordering less arbitrary. The cost of a false positive is that a human looks at a site. The cost of a false negative is that we do not run the next check on that site, while the deterministic tools still run later. The cost of a false <em>safe claim</em> is unacceptable, so that output is not in the vocabulary.</p>
-<p>That is the difference between an advisor and an authority.</p>
+<section id="isolating-game-lua-from-the-renderer" class="level2">
+<h2 class="anchored" data-anchor-id="isolating-game-lua-from-the-renderer">Isolating game Lua from the renderer</h2>
+<p>Whole-game benchmarks were lying in a different way. The software renderer dominated them, so changes to Lua execution barely moved the number. Captured game-loop timings went from 12,925.9 ms to 12,895.0 ms for Lumen Vault and from 1,342.3 ms to 1,316.5 ms for Starfall after a real arithmetic fast path. That is a tiny end-to-end change because rasterization is the main character.</p>
+<p>So I built a no-op LÖVE stub instead.</p>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="https://flushwhy.github.io/posts/advisors-and-what-they-learned/advisor-learning-loop.svg" class="img-fluid figure-img"></p>
-<figcaption>The learning loop is about trust, not larger models</figcaption>
+<p><img src="https://flushwhy.github.io/posts/stability-over-bragging-rights/stub-isolation.svg" class="img-fluid figure-img"></p>
+<figcaption>The no-op stub isolates Lua logic</figcaption>
 </figure>
 </div>
-<hr>
-</section>
-<section id="what-the-learning-was" class="level2">
-<h2 class="anchored" data-anchor-id="what-the-learning-was">What the learning was</h2>
-<p>The biggest lesson is that an advisor is most useful when its power is tiny.</p>
-<p>The shipped advisor changes one optional probe. It has fixed thresholds, a versioned profile, source-line ids, and a canonical fallback. It cannot touch metatables, coercion, errors, Lua 5.1 versus 5.4 number rules, multiple returns, varargs, or the emitted IR when disabled. Because its blast radius is small, I can trust what it does.</p>
-<p>The designed memory advisor is even more constrained on paper. It would rank work for humans and deterministic tools. It would not train inside the build, change codegen, remove guards, alter the ABI or layout, become a raw-log model, or approve a release. I have not written it because the labels are not good enough yet. That is a feature of the plan, not a delay in the marketing.</p>
-<p>Plain Lua stays the contract through all of this. No pragmas, typed arrays, <code>ffi</code>, special calling conventions, or “write Lua the way the compiler likes”. If a fast path cannot keep that contract, it does not ship.</p>
-<p>So when I say advisor, I mean a tool that says one of three things:</p>
+<p>The same copied game sources and the same <code>driver.lua</code> run under both engines. The stub:</p>
 <ul>
-<li>“this optional shortcut did not pay for itself; use the canonical helper”;</li>
-<li>“this site is worth checking next”;</li>
-<li>“I do not know”.</li>
+<li>replaces drawing and audio with no-ops;</li>
+<li>fixes <code>math.random</code> to the same Lehmer stream for both engines;</li>
+<li>counts draw calls instead of drawing them;</li>
+<li>prints <code>DRAWS</code> so the harness can check that both engines did the same work.</li>
 </ul>
-<p>I do not mean “trust me”.</p>
+<p>The luacomp driver is built with <code>--no-love --lua 5.1</code>; LuaJIT runs the same plain Lua driver. If the draw counts do not match, the timing result is not a comparison. It is two different programs wearing the same name.</p>
+<p>The long game pass used 201 runs at 300 frames, after three warm-ups:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 13%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 18%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mode</th>
+<th style="text-align: right;">luacomp median</th>
+<th style="text-align: right;">LuaJIT median</th>
+<th style="text-align: right;">luacomp CV</th>
+<th style="text-align: right;">LuaJIT CV</th>
+<th>Outliers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>idle</td>
+<td style="text-align: right;">37.45 ms</td>
+<td style="text-align: right;">23.56 ms</td>
+<td style="text-align: right;">6.3%</td>
+<td style="text-align: right;">10.3%</td>
+<td>0 / 0</td>
+</tr>
+<tr class="even">
+<td>demo</td>
+<td style="text-align: right;">38.92 ms</td>
+<td style="text-align: right;">31.00 ms</td>
+<td style="text-align: right;">7.6%</td>
+<td style="text-align: right;">9.8%</td>
+<td>0 / 0</td>
+</tr>
+</tbody>
+</table>
+<p>So the Lumen Lua logic was more stable than LuaJIT on this machine, while still being 1.59x slower in idle and 1.26x slower in demo. I parked that speed gap on purpose. The user asked for stability coverage, and honestly, this was the more informative result.</p>
 <hr>
-<p>For the measurements that made the threshold meaningful, see <a href="../stability-over-bragging-rights/">Stability Over Bragging Rights</a>. For the guard machinery around it, see <a href="../dynamic-values-without-pragmas/">Making Dynamic Lua Values Fast Without Asking Programmers to Help</a>. For the leak lanes and the trace that changed the draw-call plan, see <a href="../draw-calls-and-memory-boundaries/">Draw-Call Detective Work and the Memory Safety Boundary</a>.</p>
+</section>
+<section id="why-software-rendering-stayed-out" class="level2">
+<h2 class="anchored" data-anchor-id="why-software-rendering-stayed-out">Why software rendering stayed out</h2>
+<p>I did not exclude the software renderer because it was inconvenient. I excluded it because it answers a different question.</p>
+<p>The headless renderer is useful for end-to-frame checks: it proved that rendered frame 300 was byte-identical before and after one compiler change, for both games. That is a great correctness gate.</p>
+<p>It is a bad lens for Lua stability because:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Question</th>
+<th>Right harness</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Did the final frame stay identical?</td>
+<td>Headless software renderer</td>
+</tr>
+<tr class="even">
+<td>Is Lua execution stable across runs?</td>
+<td>No-op stub + 201-run sweep</td>
+</tr>
+<tr class="odd">
+<td>Where does whole-game time actually go?</td>
+<td>Both, and compare them</td>
+</tr>
+<tr class="even">
+<td>Does LuaJIT run the same draw workload?</td>
+<td>Stub with draw-count gate</td>
+</tr>
+</tbody>
+</table>
+<p>The renderer also creates a tempting but wrong conclusion: “the compiler did nothing”. What it really means is “the compiler’s change is small compared to filling pixels”. Those are different sentences.</p>
+<p>The stub keeps argument construction, <code>table.sort</code>, coroutines, module state, and temporary tables. That is where the remaining whole-game gap lives. With drawing disabled, the three-engine comparison brings Lumen much closer; the big remaining cost is not boxed arithmetic.</p>
+<hr>
+</section>
+<section id="the-decision-tree-i-use-now" class="level2">
+<h2 class="anchored" data-anchor-id="the-decision-tree-i-use-now">The decision tree I use now</h2>
+<pre class="text"><code>Is the binary freshly written?
+├── yes → warm it up, then measure; never report run 1 as steady state
+└── no
+   ├── Did both engines do the same work?
+   │   ├── no  → stop; fix the workload or the stub
+   │   └── yes → continue
+   ├── Is CV or tail clearly worse than the baseline?
+   │   ├── yes → stability bug; inspect the harness before the compiler
+   │   └── no  → distribution is comparable
+   └── Is the median still slower?
+       ├── yes → real speed gap; park it as compiler work
+       └── no  → log the win, but keep the tails attached</code></pre>
+<p>The important branch is near the top. A work mismatch invalidates the timing before I even look at milliseconds.</p>
+<hr>
+</section>
+<section id="what-i-still-do-not-know" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-still-do-not-know">What I still do not know</h2>
+<p>This is one Windows toolchain, one machine, and a handful of workloads. I am not claiming these numbers are universal. AV settings, power management, page-cache state, and CPU frequency can all move the shape.</p>
+<p>I also do not know yet whether the <code>field_access</code> gap is one missing representation decision or several small ones. The Stage 5 probe and Stage 7 advisor helped a little, but the honest answer is that equal-content string keys, baked tables, and boxed values still cost more than I want.</p>
+<p>What I do know is cleaner than before:</p>
+<ul>
+<li>Cold starts are not compiler regressions.</li>
+<li>LuaJIT variance is measured, not assumed away.</li>
+<li>Speed and stability are separate labels.</li>
+<li>A no-op stub can isolate Lua work without pretending draw calls do not exist.</li>
+<li>201 runs turn “I think this is noise” into a distribution I can discuss.</li>
+</ul>
+<p>A single median is a brag. A distribution is an engineering log. I would rather write the second one.</p>
+
+
+</section>
+
+
+<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>
+
+<ol>
+<li id="fn1"><p>The harness includes process startup for both engines on purpose. It makes the absolute numbers less flattering and the comparison more honest.↩︎</p></li>
+</ol>
+</section></div> ]]></description>
+  <category>devlog</category>
+  <category>programming</category>
+  <category>performance</category>
+  <guid>https://flushwhy.github.io/posts/stability-over-bragging-rights/</guid>
+  <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
+</item>
+<item>
+  <title>ML-Physics: When a Collision Isn’t an Impact</title>
+  <link>https://flushwhy.github.io/posts/ml-physics-when-a-collision-isnt-an-impact/</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>I’ve spent a lot of time trying to get ML-Physics to behave around collisions. The goal is still the same: train a neural network to predict physical interactions well enough that it can eventually take over some of the expensive work normally handled by a traditional physics solver.</p>
+<p>The problem is that collisions are where things get interesting. And by interesting, I mean that a lot of assumptions that seem reasonable at first start falling apart.</p>
+<p>I originally wanted to answer a pretty simple question: how well is the model learning collisions?</p>
+<p>But before I could answer that, I needed to be sure we were measuring collisions correctly.</p>
+<section id="a-contact-isnt-always-a-collision" class="level2">
+<h2 class="anchored" data-anchor-id="a-contact-isnt-always-a-collision">A contact isn’t always a collision</h2>
+<p>Imagine a box resting on the floor.</p>
+<p>The box and floor are touching. The physics solver is applying impulses to keep the box from falling through the floor. That contact can remain active for hundreds of simulation steps.</p>
+<p>But the box isn’t crashing into the floor hundreds of times.</p>
+<p>It’s just sitting there.</p>
+<p>This sounds obvious, but it matters when you’re looking at raw contact telemetry. If every contact record is counted as a new collision, persistent support contacts get mixed together with actual impacts. The resulting numbers can make a dataset look much more collision-heavy than it really is.</p>
+<p>I wanted the audit to distinguish three cases:</p>
+<ul>
+<li><strong>Initial overlap:</strong> Objects are already intersecting on the first recorded step of a scenario.</li>
+<li><strong>New impact:</strong> A new contact appears after the scenario begins, the bodies are approaching along the contact normal, and the solver reports a nonzero normal impulse.</li>
+<li><strong>Persistent contact:</strong> The same pair remains in contact across consecutive steps. This can include support forces, not just impacts.</li>
+</ul>
+<p>Those cases are related, but they aren’t interchangeable. If we’re trying to understand what the model learns when objects hit each other, we need to separate the impact from everything that happens after it.</p>
+</section>
+<section id="teaching-the-audit-what-to-look-for" class="level2">
+<h2 class="anchored" data-anchor-id="teaching-the-audit-what-to-look-for">Teaching the audit what to look for</h2>
+<p>I added contact classification to the collision research tooling so we can inspect those cases separately.</p>
+<p>The important part isn’t just counting contacts. The audit also looks at when a contact first appears, whether the bodies are moving toward one another, and whether a normal impulse was applied.</p>
+<p>I added regression coverage for the distinction between a fresh impact and a contact that simply persists. That gives us a guardrail against accidentally treating a box resting on a floor as a new collision every frame.</p>
+<p>This is instrumentation, not a change to the physics solver. The point is to improve what we can say about the data before we start changing the model based on it.</p>
+</section>
+<section id="the-first-1000-scenarios" class="level2">
+<h2 class="anchored" data-anchor-id="the-first-1000-scenarios">The first 1,000 scenarios</h2>
+<p>For an initial pass, I audited the first 300,000 simulation steps of the new collision dataset.</p>
+<p>The complete dataset contains 30 million steps across 100,000 scenarios, so this sample covers the first 1,000 scenarios — roughly 1% of the dataset. It is a useful first look, but it is not a random sample across all scenarios, and it should not be treated as a final dataset-wide result.</p>
+<p>Here is what that first pass reported:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Measurement</th>
+<th style="text-align: right;">First 1,000 scenarios</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Contact records</td>
+<td style="text-align: right;">1,219,739</td>
+</tr>
+<tr class="even">
+<td>Persistent contact rows</td>
+<td style="text-align: right;">1,166,507</td>
+</tr>
+<tr class="odd">
+<td>Persistent rows with nonzero impulse</td>
+<td style="text-align: right;">1,014,973</td>
+</tr>
+<tr class="even">
+<td>Initial-step contact rows</td>
+<td style="text-align: right;">1,256</td>
+</tr>
+<tr class="odd">
+<td>Initial-step rows with impulse</td>
+<td style="text-align: right;">420</td>
+</tr>
+<tr class="even">
+<td>New impacts after scenario start</td>
+<td style="text-align: right;">49,475</td>
+</tr>
+<tr class="odd">
+<td>Dynamic-to-dynamic new impacts</td>
+<td style="text-align: right;">11,313</td>
+</tr>
+<tr class="even">
+<td>Dynamic-to-static new impacts</td>
+<td style="text-align: right;">38,162</td>
+</tr>
+</tbody>
+</table>
+<p>The first thing that jumps out is how much of the contact data is persistent contact. That isn’t automatically a problem. Objects resting against floors, walls, and other objects are normal parts of a physics simulation.</p>
+<p>It does mean that raw contact counts aren’t a good substitute for impact counts, though. We need to be careful about which question a metric is actually answering.</p>
+</section>
+<section id="some-scenarios-start-with-objects-already-overlapping" class="level2">
+<h2 class="anchored" data-anchor-id="some-scenarios-start-with-objects-already-overlapping">Some scenarios start with objects already overlapping</h2>
+<p>There was another result I didn’t expect to see so often.</p>
+<p>Of the first 1,000 scenarios, 678 had at least one contact on their first recorded simulation step.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Scenario family</th>
+<th style="text-align: right;">Scenarios with initial contact</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Circle stack</td>
+<td style="text-align: right;">219 / 334</td>
+</tr>
+<tr class="even">
+<td>Box pile</td>
+<td style="text-align: right;">206 / 333</td>
+</tr>
+<tr class="odd">
+<td>Mixed</td>
+<td style="text-align: right;">253 / 333</td>
+</tr>
+</tbody>
+</table>
+<p>The maximum initial penetration depth also varied by scenario family:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Scenario family</th>
+<th style="text-align: right;">Maximum initial penetration</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Circle stack</td>
+<td style="text-align: right;">0.923</td>
+</tr>
+<tr class="even">
+<td>Box pile</td>
+<td style="text-align: right;">1.318</td>
+</tr>
+<tr class="odd">
+<td>Mixed</td>
+<td style="text-align: right;">1.600</td>
+</tr>
+</tbody>
+</table>
+<p>These are initial-condition overlaps, not naturally occurring impacts during the simulation.</p>
+<p>That distinction matters. If two objects are already intersecting when a scenario starts, the solver has to resolve that overlap before we can study an ordinary impact between them. Those cases may be useful as stress tests, but they aren’t necessarily representative of the collision behavior we ultimately want the network to reproduce.</p>
+<p>I don’t think this makes the dataset useless. It means we need to understand what the generator is producing and decide whether those initial overlaps are intentional.</p>
+</section>
+<section id="checking-whether-the-measurements-make-sense" class="level2">
+<h2 class="anchored" data-anchor-id="checking-whether-the-measurements-make-sense">Checking whether the measurements make sense</h2>
+<p>Before trusting the audit, I wanted a couple of sanity checks against known physics behavior.</p>
+<p>For isolated dynamic-to-dynamic impacts, I compared the measured restitution behavior with the expected result. Across 287 isolated events, the mean absolute error was approximately:</p>
+<p><code>4.05 × 10⁻⁶</code></p>
+<p>That’s encouraging. It suggests the restitution measurement path is behaving correctly for these isolated contacts.</p>
+<p>It does <strong>not</strong> prove that the entire collision solver is correct. An isolated two-body impact is much simpler than a pile-up, simultaneous contacts, or a body interacting with several surfaces at once.</p>
+<p>I also checked the friction impulse constraint. The largest measured excess over the expected bound was approximately <code>9.3 × 10⁻⁷</code>, which is within the numerical tolerance used for this check.</p>
+<p>These are useful sanity checks, not a certificate that every collision case is correct.</p>
+</section>
+<section id="a-question-about-friction-on-static-surfaces" class="level2">
+<h2 class="anchored" data-anchor-id="a-question-about-friction-on-static-surfaces">A question about friction on static surfaces</h2>
+<p>While looking through the material setup, I found something that needs a closer look.</p>
+<p>The generated static floors and walls are created without explicitly assigning friction. Our contact material mixing uses a geometric-mean rule. Under that rule, if one surface has zero friction, the resulting friction for the pair is also zero.</p>
+<p>So dynamic objects may effectively have no friction against the static environment in these generated scenarios.</p>
+<p>I haven’t established whether that is intentional. It could be a deliberate simplification, or it could be an overlooked default. Either way, it can change the behavior of the dataset significantly.</p>
+<p>Think about a box sliding across a floor. A frictionless floor produces a very different trajectory from a surface that slows the box down. That changes more than just the final resting position: it can affect later impact speeds, angles, and the distribution of examples the model sees.</p>
+<p>Before treating this dataset as representative of ordinary physical interactions, we need to decide what those material defaults should be and verify what the generator actually writes.</p>
+</section>
+<section id="what-i-want-to-test-next" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-want-to-test-next">What I want to test next</h2>
+<p>I don’t want to jump straight into another huge training run. I’d rather build small, controlled scenarios where we know what should happen and can change one variable at a time.</p>
+<p>The experiments I want to work through are:</p>
+<ol type="1">
+<li><strong>Restitution:</strong> Sweep restitution values and compare measured post-impact velocities with expected outcomes.</li>
+<li><strong>Mass ratios:</strong> Test light objects hitting much heavier objects, and the reverse.</li>
+<li><strong>Impact angles:</strong> Compare direct impacts with glancing blows.</li>
+<li><strong>Friction:</strong> Separate sliding, sticking, and rolling behavior.</li>
+<li><strong>Off-center impacts:</strong> Check how impact position and rotational inertia affect the result.</li>
+<li><strong>Static surfaces:</strong> Verify the intended friction values for floors and walls.</li>
+<li><strong>Simultaneous contacts:</strong> Test piles and multi-body impacts where several contacts happen together.</li>
+</ol>
+<p>That last category is especially interesting. A ball hitting another ball is relatively easy to reason about. Several objects pushing against one another at nearly the same time are a much harder problem.</p>
+<p>Once those controlled cases are behaving as expected, we can generate a cleaner dataset with known material properties and scenario conditions. Then we can compare model performance on collision-heavy cases against non-collision cases and see where prediction quality actually breaks down.</p>
+</section>
+<section id="why-im-doing-this-before-adding-more-compute" class="level2">
+<h2 class="anchored" data-anchor-id="why-im-doing-this-before-adding-more-compute">Why I’m doing this before adding more compute</h2>
+<p>The long-term goal hasn’t changed. I still want ML-Physics to become a useful learned physics system, not just a model that looks convincing for a few frames.</p>
+<p>But more training time doesn’t automatically fix bad labels, ambiguous contacts, or unrealistic starting conditions. If the examples are teaching the wrong behavior, a faster GPU just helps us learn the wrong behavior faster.</p>
+<p>I’m also trying to get stable training on my Mac while keeping my Windows machine available for other work. Eventually I’d like to rent an H100 for a serious production training run, but I want to know that the data and evaluation are ready before paying for that.</p>
+</section>
+<section id="where-things-stand" class="level2">
+<h2 class="anchored" data-anchor-id="where-things-stand">Where things stand</h2>
+<p>This first pass has given us a better way to talk about collision data:</p>
+<ul>
+<li>The audit separates new impacts from persistent contacts.</li>
+<li>Many scenarios in the initial sample begin with overlapping objects.</li>
+<li>The isolated restitution check looks promising.</li>
+<li>The friction impulse constraint is respected within the measured tolerance.</li>
+<li>Static-surface friction defaults need to be verified.</li>
+<li>The first 1,000 scenarios are not enough to make claims about the full dataset.</li>
+</ul>
+<p>The full 30-million-step audit is still running, so these numbers are preliminary. I’ll update this investigation once the complete results are available.</p>
+<p>For now, the biggest lesson is a pretty simple one:</p>
+<p><strong>Before teaching a neural network how to understand physics, we need to make sure we understand the physics we’re feeding it.</strong></p>
+<p>And apparently, figuring out what counts as a collision is a pretty good place to start.</p>
 
 
 </section>
 
  ]]></description>
   <category>devlog</category>
-  <category>programming</category>
-  <category>compilers</category>
   <category>ml</category>
-  <guid>https://flushwhy.github.io/posts/advisors-and-what-they-learned/</guid>
-  <pubDate>Thu, 26 Nov 2026 00:00:00 GMT</pubDate>
+  <category>gamedev</category>
+  <guid>https://flushwhy.github.io/posts/ml-physics-when-a-collision-isnt-an-impact/</guid>
+  <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
 </item>
 <item>
   <title>ML-Phys: The First 5000</title>
@@ -2988,210 +3451,6 @@ font-style: inherit;">return</span> np.concatenate(pre_list), np.concatenate(pos
   <category>ml</category>
   <category>gamedev</category>
   <guid>https://flushwhy.github.io/posts/ml-phys-the-first-5000/</guid>
-  <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>ML-Physics: When a Collision Isn’t an Impact</title>
-  <link>https://flushwhy.github.io/posts/ml-physics-when-a-collision-isnt-an-impact/</link>
-  <description><![CDATA[ 
-
-
-
-
-<p>I’ve spent a lot of time trying to get ML-Physics to behave around collisions. The goal is still the same: train a neural network to predict physical interactions well enough that it can eventually take over some of the expensive work normally handled by a traditional physics solver.</p>
-<p>The problem is that collisions are where things get interesting. And by interesting, I mean that a lot of assumptions that seem reasonable at first start falling apart.</p>
-<p>I originally wanted to answer a pretty simple question: how well is the model learning collisions?</p>
-<p>But before I could answer that, I needed to be sure we were measuring collisions correctly.</p>
-<section id="a-contact-isnt-always-a-collision" class="level2">
-<h2 class="anchored" data-anchor-id="a-contact-isnt-always-a-collision">A contact isn’t always a collision</h2>
-<p>Imagine a box resting on the floor.</p>
-<p>The box and floor are touching. The physics solver is applying impulses to keep the box from falling through the floor. That contact can remain active for hundreds of simulation steps.</p>
-<p>But the box isn’t crashing into the floor hundreds of times.</p>
-<p>It’s just sitting there.</p>
-<p>This sounds obvious, but it matters when you’re looking at raw contact telemetry. If every contact record is counted as a new collision, persistent support contacts get mixed together with actual impacts. The resulting numbers can make a dataset look much more collision-heavy than it really is.</p>
-<p>I wanted the audit to distinguish three cases:</p>
-<ul>
-<li><strong>Initial overlap:</strong> Objects are already intersecting on the first recorded step of a scenario.</li>
-<li><strong>New impact:</strong> A new contact appears after the scenario begins, the bodies are approaching along the contact normal, and the solver reports a nonzero normal impulse.</li>
-<li><strong>Persistent contact:</strong> The same pair remains in contact across consecutive steps. This can include support forces, not just impacts.</li>
-</ul>
-<p>Those cases are related, but they aren’t interchangeable. If we’re trying to understand what the model learns when objects hit each other, we need to separate the impact from everything that happens after it.</p>
-</section>
-<section id="teaching-the-audit-what-to-look-for" class="level2">
-<h2 class="anchored" data-anchor-id="teaching-the-audit-what-to-look-for">Teaching the audit what to look for</h2>
-<p>I added contact classification to the collision research tooling so we can inspect those cases separately.</p>
-<p>The important part isn’t just counting contacts. The audit also looks at when a contact first appears, whether the bodies are moving toward one another, and whether a normal impulse was applied.</p>
-<p>I added regression coverage for the distinction between a fresh impact and a contact that simply persists. That gives us a guardrail against accidentally treating a box resting on a floor as a new collision every frame.</p>
-<p>This is instrumentation, not a change to the physics solver. The point is to improve what we can say about the data before we start changing the model based on it.</p>
-</section>
-<section id="the-first-1000-scenarios" class="level2">
-<h2 class="anchored" data-anchor-id="the-first-1000-scenarios">The first 1,000 scenarios</h2>
-<p>For an initial pass, I audited the first 300,000 simulation steps of the new collision dataset.</p>
-<p>The complete dataset contains 30 million steps across 100,000 scenarios, so this sample covers the first 1,000 scenarios — roughly 1% of the dataset. It is a useful first look, but it is not a random sample across all scenarios, and it should not be treated as a final dataset-wide result.</p>
-<p>Here is what that first pass reported:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Measurement</th>
-<th style="text-align: right;">First 1,000 scenarios</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Contact records</td>
-<td style="text-align: right;">1,219,739</td>
-</tr>
-<tr class="even">
-<td>Persistent contact rows</td>
-<td style="text-align: right;">1,166,507</td>
-</tr>
-<tr class="odd">
-<td>Persistent rows with nonzero impulse</td>
-<td style="text-align: right;">1,014,973</td>
-</tr>
-<tr class="even">
-<td>Initial-step contact rows</td>
-<td style="text-align: right;">1,256</td>
-</tr>
-<tr class="odd">
-<td>Initial-step rows with impulse</td>
-<td style="text-align: right;">420</td>
-</tr>
-<tr class="even">
-<td>New impacts after scenario start</td>
-<td style="text-align: right;">49,475</td>
-</tr>
-<tr class="odd">
-<td>Dynamic-to-dynamic new impacts</td>
-<td style="text-align: right;">11,313</td>
-</tr>
-<tr class="even">
-<td>Dynamic-to-static new impacts</td>
-<td style="text-align: right;">38,162</td>
-</tr>
-</tbody>
-</table>
-<p>The first thing that jumps out is how much of the contact data is persistent contact. That isn’t automatically a problem. Objects resting against floors, walls, and other objects are normal parts of a physics simulation.</p>
-<p>It does mean that raw contact counts aren’t a good substitute for impact counts, though. We need to be careful about which question a metric is actually answering.</p>
-</section>
-<section id="some-scenarios-start-with-objects-already-overlapping" class="level2">
-<h2 class="anchored" data-anchor-id="some-scenarios-start-with-objects-already-overlapping">Some scenarios start with objects already overlapping</h2>
-<p>There was another result I didn’t expect to see so often.</p>
-<p>Of the first 1,000 scenarios, 678 had at least one contact on their first recorded simulation step.</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Scenario family</th>
-<th style="text-align: right;">Scenarios with initial contact</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Circle stack</td>
-<td style="text-align: right;">219 / 334</td>
-</tr>
-<tr class="even">
-<td>Box pile</td>
-<td style="text-align: right;">206 / 333</td>
-</tr>
-<tr class="odd">
-<td>Mixed</td>
-<td style="text-align: right;">253 / 333</td>
-</tr>
-</tbody>
-</table>
-<p>The maximum initial penetration depth also varied by scenario family:</p>
-<table class="caption-top table">
-<thead>
-<tr class="header">
-<th>Scenario family</th>
-<th style="text-align: right;">Maximum initial penetration</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Circle stack</td>
-<td style="text-align: right;">0.923</td>
-</tr>
-<tr class="even">
-<td>Box pile</td>
-<td style="text-align: right;">1.318</td>
-</tr>
-<tr class="odd">
-<td>Mixed</td>
-<td style="text-align: right;">1.600</td>
-</tr>
-</tbody>
-</table>
-<p>These are initial-condition overlaps, not naturally occurring impacts during the simulation.</p>
-<p>That distinction matters. If two objects are already intersecting when a scenario starts, the solver has to resolve that overlap before we can study an ordinary impact between them. Those cases may be useful as stress tests, but they aren’t necessarily representative of the collision behavior we ultimately want the network to reproduce.</p>
-<p>I don’t think this makes the dataset useless. It means we need to understand what the generator is producing and decide whether those initial overlaps are intentional.</p>
-</section>
-<section id="checking-whether-the-measurements-make-sense" class="level2">
-<h2 class="anchored" data-anchor-id="checking-whether-the-measurements-make-sense">Checking whether the measurements make sense</h2>
-<p>Before trusting the audit, I wanted a couple of sanity checks against known physics behavior.</p>
-<p>For isolated dynamic-to-dynamic impacts, I compared the measured restitution behavior with the expected result. Across 287 isolated events, the mean absolute error was approximately:</p>
-<p><code>4.05 × 10⁻⁶</code></p>
-<p>That’s encouraging. It suggests the restitution measurement path is behaving correctly for these isolated contacts.</p>
-<p>It does <strong>not</strong> prove that the entire collision solver is correct. An isolated two-body impact is much simpler than a pile-up, simultaneous contacts, or a body interacting with several surfaces at once.</p>
-<p>I also checked the friction impulse constraint. The largest measured excess over the expected bound was approximately <code>9.3 × 10⁻⁷</code>, which is within the numerical tolerance used for this check.</p>
-<p>These are useful sanity checks, not a certificate that every collision case is correct.</p>
-</section>
-<section id="a-question-about-friction-on-static-surfaces" class="level2">
-<h2 class="anchored" data-anchor-id="a-question-about-friction-on-static-surfaces">A question about friction on static surfaces</h2>
-<p>While looking through the material setup, I found something that needs a closer look.</p>
-<p>The generated static floors and walls are created without explicitly assigning friction. Our contact material mixing uses a geometric-mean rule. Under that rule, if one surface has zero friction, the resulting friction for the pair is also zero.</p>
-<p>So dynamic objects may effectively have no friction against the static environment in these generated scenarios.</p>
-<p>I haven’t established whether that is intentional. It could be a deliberate simplification, or it could be an overlooked default. Either way, it can change the behavior of the dataset significantly.</p>
-<p>Think about a box sliding across a floor. A frictionless floor produces a very different trajectory from a surface that slows the box down. That changes more than just the final resting position: it can affect later impact speeds, angles, and the distribution of examples the model sees.</p>
-<p>Before treating this dataset as representative of ordinary physical interactions, we need to decide what those material defaults should be and verify what the generator actually writes.</p>
-</section>
-<section id="what-i-want-to-test-next" class="level2">
-<h2 class="anchored" data-anchor-id="what-i-want-to-test-next">What I want to test next</h2>
-<p>I don’t want to jump straight into another huge training run. I’d rather build small, controlled scenarios where we know what should happen and can change one variable at a time.</p>
-<p>The experiments I want to work through are:</p>
-<ol type="1">
-<li><strong>Restitution:</strong> Sweep restitution values and compare measured post-impact velocities with expected outcomes.</li>
-<li><strong>Mass ratios:</strong> Test light objects hitting much heavier objects, and the reverse.</li>
-<li><strong>Impact angles:</strong> Compare direct impacts with glancing blows.</li>
-<li><strong>Friction:</strong> Separate sliding, sticking, and rolling behavior.</li>
-<li><strong>Off-center impacts:</strong> Check how impact position and rotational inertia affect the result.</li>
-<li><strong>Static surfaces:</strong> Verify the intended friction values for floors and walls.</li>
-<li><strong>Simultaneous contacts:</strong> Test piles and multi-body impacts where several contacts happen together.</li>
-</ol>
-<p>That last category is especially interesting. A ball hitting another ball is relatively easy to reason about. Several objects pushing against one another at nearly the same time are a much harder problem.</p>
-<p>Once those controlled cases are behaving as expected, we can generate a cleaner dataset with known material properties and scenario conditions. Then we can compare model performance on collision-heavy cases against non-collision cases and see where prediction quality actually breaks down.</p>
-</section>
-<section id="why-im-doing-this-before-adding-more-compute" class="level2">
-<h2 class="anchored" data-anchor-id="why-im-doing-this-before-adding-more-compute">Why I’m doing this before adding more compute</h2>
-<p>The long-term goal hasn’t changed. I still want ML-Physics to become a useful learned physics system, not just a model that looks convincing for a few frames.</p>
-<p>But more training time doesn’t automatically fix bad labels, ambiguous contacts, or unrealistic starting conditions. If the examples are teaching the wrong behavior, a faster GPU just helps us learn the wrong behavior faster.</p>
-<p>I’m also trying to get stable training on my Mac while keeping my Windows machine available for other work. Eventually I’d like to rent an H100 for a serious production training run, but I want to know that the data and evaluation are ready before paying for that.</p>
-</section>
-<section id="where-things-stand" class="level2">
-<h2 class="anchored" data-anchor-id="where-things-stand">Where things stand</h2>
-<p>This first pass has given us a better way to talk about collision data:</p>
-<ul>
-<li>The audit separates new impacts from persistent contacts.</li>
-<li>Many scenarios in the initial sample begin with overlapping objects.</li>
-<li>The isolated restitution check looks promising.</li>
-<li>The friction impulse constraint is respected within the measured tolerance.</li>
-<li>Static-surface friction defaults need to be verified.</li>
-<li>The first 1,000 scenarios are not enough to make claims about the full dataset.</li>
-</ul>
-<p>The full 30-million-step audit is still running, so these numbers are preliminary. I’ll update this investigation once the complete results are available.</p>
-<p>For now, the biggest lesson is a pretty simple one:</p>
-<p><strong>Before teaching a neural network how to understand physics, we need to make sure we understand the physics we’re feeding it.</strong></p>
-<p>And apparently, figuring out what counts as a collision is a pretty good place to start.</p>
-
-
-</section>
-
- ]]></description>
-  <category>devlog</category>
-  <category>ml</category>
-  <category>gamedev</category>
-  <guid>https://flushwhy.github.io/posts/ml-physics-when-a-collision-isnt-an-impact/</guid>
   <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
 </item>
 <item>

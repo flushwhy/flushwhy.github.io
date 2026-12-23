@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.10">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="dcterms.date" content="2026-12-23">
+<meta name="description" content="Seventeen loop-amplified workloads, three modes, zero output mismatches. The inline string probe wins big on monomorphic writes and loses on a read I expected to win.">
+
+<title>The Field Probe, Measured on Real Hardware – flushwhy</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.ico" rel="icon">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-4e80b9a8cc7bf9fd14d4944c8e80681e.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-8cf27c947abb1eb0d667082f75127148.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+
+</head>
+
+<body class="nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">flushwhy</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../index.html"> 
+<span class="menu-text">home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../posts.html"> 
+<span class="menu-text">writing</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://flushwhy.github.io/labs/about"> 
+<span class="menu-text">about</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://flushwhy.github.io/labs"> 
+<span class="menu-text">→ labs</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/flushwhy"> <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="../../index.xml"> <i class="bi bi-rss" role="img" aria-label="RSS">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">on this page</h2>
+   
+  <ul>
+  <li><a href="#why-the-first-matrix-was-useless" id="toc-why-the-first-matrix-was-useless" class="nav-link active" data-scroll-target="#why-the-first-matrix-was-useless">Why the first matrix was useless</a></li>
+  <li><a href="#what-i-actually-measured" id="toc-what-i-actually-measured" class="nav-link" data-scroll-target="#what-i-actually-measured">What I actually measured</a></li>
+  <li><a href="#the-split-is-hit-rate-and-shape-stability" id="toc-the-split-is-hit-rate-and-shape-stability" class="nav-link" data-scroll-target="#the-split-is-hit-rate-and-shape-stability">The split is hit rate and shape stability</a></li>
+  <li><a href="#the-mono_read_hot-surprise" id="toc-the-mono_read_hot-surprise" class="nav-link" data-scroll-target="#the-mono_read_hot-surprise">The <code>mono_read_hot</code> surprise</a></li>
+  <li><a href="#what-i-am-not-claiming" id="toc-what-i-am-not-claiming" class="nav-link" data-scroll-target="#what-i-am-not-claiming">What I am not claiming</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">The Field Probe, Measured on Real Hardware</h1>
+  <div class="quarto-categories">
+    <div class="quarto-category">devlog</div>
+    <div class="quarto-category">programming</div>
+    <div class="quarto-category">compilers</div>
+    <div class="quarto-category">benchmarks</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    Seventeen loop-amplified workloads, three modes, zero output mismatches. The inline string probe wins big on monomorphic writes and loses on a read I expected to win.
+  </div>
+</div>
+
+
+<div class="quarto-title-meta">
+
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">December 23, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>I wrote an optional inline string-field probe for LuaComp and then spent more time trying to measure it honestly than writing it.</p>
+<p>The short version: on this machine, it makes hot monomorphic writes and struct-like reads 27% to 65% faster, does roughly nothing on polymorphic and metatable-heavy code, and loses on a monomorphic read where I expected a win. Across all 17 workloads the median on/off ratio is 0.9963 and the geometric mean is 0.8255. Those two numbers disagree because most workloads sit in noise and a small group of hit-heavy ones move a lot.</p>
+<p>I am not going to turn that into “the probe is 17% faster”. That would be the wrong summary.</p>
+<hr>
+<section id="why-the-first-matrix-was-useless" class="level2">
+<h2 class="anchored" data-anchor-id="why-the-first-matrix-was-useless">Why the first matrix was useless</h2>
+<p>The earlier smoke matrix ran the existing <code>tests/programs</code> and <code>tests/programs51</code> suites with <code>--field-probe profile|on|off</code> and 7 runs each. It gave 75 workloads, 225 rows, and zero SHA-256 output mismatches. It also gave a lot of 18–30 ms medians with 120–180 ms max outliers.</p>
+<p>At that scale, process spawn and OS scheduling are the measurement. The matrix said <code>on</code> was 0.34% faster by geomean and called it a wash. That was the right call for those programs, but it could not tell me whether the probe pays off on a tight loop that actually stays hot for a second.</p>
+<p>So I built <code>tests/bench_field_probe/</code>: 17 self-contained Lua workloads amplified to run roughly 300–1,000 ms each. One unrecorded warmup plus 7 timed runs per mode, with median, IQR, min, max, build time, exit code, and a SHA-256 hash of stdout+stderr. All 51 rows matched across <code>profile</code>, <code>on</code>, and <code>off</code>. Zero parity mismatches is the gate that makes any of the timing numbers worth looking at.</p>
+<p><code>profile</code> emits the guard counters; <code>on</code> keeps the inline probe without counters; <code>off</code> skips the optional probe and goes straight to canonical <code>lr_index</code>. The profile/on geomean ratio is 0.9976, so counting the guard is not what is skewing the comparison.</p>
+<hr>
+</section>
+<section id="what-i-actually-measured" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-actually-measured">What I actually measured</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 14%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">workload</th>
+<th style="text-align: left;">category</th>
+<th style="text-align: right;">ON ms</th>
+<th style="text-align: right;">OFF ms</th>
+<th style="text-align: right;">profile ms</th>
+<th style="text-align: right;">ON vs OFF</th>
+<th style="text-align: right;">IQR ON / OFF</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>mono_write_hot</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">291.36</td>
+<td style="text-align: right;">836.03</td>
+<td style="text-align: right;">290.16</td>
+<td style="text-align: right;">+65.15%</td>
+<td style="text-align: right;">1.35 / 12.53</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>field_call_scalars_loop</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">257.76</td>
+<td style="text-align: right;">655.47</td>
+<td style="text-align: right;">256.62</td>
+<td style="text-align: right;">+60.68%</td>
+<td style="text-align: right;">4.05 / 97.34</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>mono_struct_readwrite</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">236.87</td>
+<td style="text-align: right;">559.13</td>
+<td style="text-align: right;">236.25</td>
+<td style="text-align: right;">+57.64%</td>
+<td style="text-align: right;">1.81 / 2.66</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>method_dispatch_hot</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">256.21</td>
+<td style="text-align: right;">352.97</td>
+<td style="text-align: right;">252.58</td>
+<td style="text-align: right;">+27.41%</td>
+<td style="text-align: right;">2.50 / 5.30</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>mixed_80hit_20miss</code></td>
+<td style="text-align: left;">mixed</td>
+<td style="text-align: right;">569.62</td>
+<td style="text-align: right;">740.78</td>
+<td style="text-align: right;">565.13</td>
+<td style="text-align: right;">+23.11%</td>
+<td style="text-align: right;">4.29 / 3.21</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>mixed_50_50</code></td>
+<td style="text-align: left;">mixed</td>
+<td style="text-align: right;">634.02</td>
+<td style="text-align: right;">668.81</td>
+<td style="text-align: right;">628.79</td>
+<td style="text-align: right;">+5.20%</td>
+<td style="text-align: right;">9.57 / 13.37</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>control_closure_accum</code></td>
+<td style="text-align: left;">control</td>
+<td style="text-align: right;">238.40</td>
+<td style="text-align: right;">240.44</td>
+<td style="text-align: right;">240.50</td>
+<td style="text-align: right;">+0.85%</td>
+<td style="text-align: right;">1.72 / 1.77</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>control_string_ops</code></td>
+<td style="text-align: left;">control</td>
+<td style="text-align: right;">586.57</td>
+<td style="text-align: right;">588.83</td>
+<td style="text-align: right;">572.39</td>
+<td style="text-align: right;">+0.38%</td>
+<td style="text-align: right;">22.45 / 18.02</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>control_numeric_loop</code></td>
+<td style="text-align: left;">control</td>
+<td style="text-align: right;">431.48</td>
+<td style="text-align: right;">433.08</td>
+<td style="text-align: right;">433.37</td>
+<td style="text-align: right;">+0.37%</td>
+<td style="text-align: right;">2.35 / 6.78</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>poly2_alternating</code></td>
+<td style="text-align: left;">polymorphic</td>
+<td style="text-align: right;">379.80</td>
+<td style="text-align: right;">377.46</td>
+<td style="text-align: right;">379.69</td>
+<td style="text-align: right;">-0.62%</td>
+<td style="text-align: right;">2.39 / 3.51</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>meta_index_function</code></td>
+<td style="text-align: left;">metatable</td>
+<td style="text-align: right;">196.52</td>
+<td style="text-align: right;">195.07</td>
+<td style="text-align: right;">197.69</td>
+<td style="text-align: right;">-0.74%</td>
+<td style="text-align: right;">24.50 / 1.28</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>poly4_rotating</code></td>
+<td style="text-align: left;">polymorphic</td>
+<td style="text-align: right;">331.09</td>
+<td style="text-align: right;">328.13</td>
+<td style="text-align: right;">328.59</td>
+<td style="text-align: right;">-0.90%</td>
+<td style="text-align: right;">2.33 / 2.96</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>meta_index_table</code></td>
+<td style="text-align: left;">metatable</td>
+<td style="text-align: right;">219.38</td>
+<td style="text-align: right;">217.26</td>
+<td style="text-align: right;">219.64</td>
+<td style="text-align: right;">-0.98%</td>
+<td style="text-align: right;">2.76 / 2.97</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>mixed_20hit_80miss</code></td>
+<td style="text-align: left;">mixed</td>
+<td style="text-align: right;">169.26</td>
+<td style="text-align: right;">165.72</td>
+<td style="text-align: right;">172.31</td>
+<td style="text-align: right;">-2.14%</td>
+<td style="text-align: right;">4.96 / 1.21</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>control_gc_alloc</code></td>
+<td style="text-align: left;">control</td>
+<td style="text-align: right;">321.06</td>
+<td style="text-align: right;">308.14</td>
+<td style="text-align: right;">307.31</td>
+<td style="text-align: right;">-4.19%</td>
+<td style="text-align: right;">12.82 / 4.52</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>mono_read_hot</code></td>
+<td style="text-align: left;">monomorphic</td>
+<td style="text-align: right;">575.98</td>
+<td style="text-align: right;">547.13</td>
+<td style="text-align: right;">573.83</td>
+<td style="text-align: right;">-5.27%</td>
+<td style="text-align: right;">2.88 / 9.78</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>mega_miss_changing_shape</code></td>
+<td style="text-align: left;">polymorphic</td>
+<td style="text-align: right;">700.35</td>
+<td style="text-align: right;">638.65</td>
+<td style="text-align: right;">730.80</td>
+<td style="text-align: right;">-9.66%</td>
+<td style="text-align: right;">80.89 / 17.98</td>
+</tr>
+</tbody>
+</table>
+<p>Positive means <code>on</code> was faster. Sums across the 17 workloads: 6395.7 ms on, 7853.1 ms off, 6385.6 ms profile. Median on/off ratio 0.9963 (+0.37% on faster); geomean 0.8255 (+17.45% on faster). The median barely moves because half the list is a coin flip within noise. The geomean moves because five monomorphic and high-hit mixed workloads are much faster with the probe left in.</p>
+<p>The interactive panel below uses only the measured numbers above. Hover for exact medians and IQRs, filter by category, snap the hit-rate slider to the four real anchors, swap dumbbell pairs, and rotate the 3D projection.</p>
+<div class="fw-bench-frame" style="margin:1.5rem 0;">
+<p><iframe id="fw-bench-iframe" src="bench.html" title="Interactive field-probe benchmark explorer" loading="lazy" style="width:100%;border:0;display:block;min-height:1800px;"></iframe></p>
+</div>
+<script>
+(function () {
+  var f = document.getElementById('fw-bench-iframe');
+  function setHeight(h) {
+    if (h && h > 400) f.style.height = (h + 8) + 'px';
+  }
+  window.addEventListener('message', function (e) {
+    if (e.data && e.data.type === 'fw-bench-height') setHeight(e.data.height);
+  });
+  f.addEventListener('load', function () {
+    try {
+      var doc = f.contentDocument;
+      if (doc && doc.documentElement) setHeight(doc.documentElement.scrollHeight);
+    } catch (err) { /* cross-origin fallback: keep min-height */ }
+  });
+})();
+</script>
+<hr>
+</section>
+<section id="the-split-is-hit-rate-and-shape-stability" class="level2">
+<h2 class="anchored" data-anchor-id="the-split-is-hit-rate-and-shape-stability">The split is hit rate and shape stability</h2>
+<p>The four biggest wins are all monomorphic: <code>mono_write_hot</code> (+65.15%), <code>field_call_scalars_loop</code> (+60.68%), <code>mono_struct_readwrite</code> (+57.64%), and <code>method_dispatch_hot</code> (+27.41%). These are the cases the inline probe was built for. One table shape, stable string keys, repeated access to the same fields. The pointer-identity check hits and skips the canonical lookup.</p>
+<p>The mixed workloads follow the same gradient, with a caveat. <code>mixed_80hit_20miss</code> is +23.11%, <code>mixed_50_50</code> is +5.20%, and <code>mixed_20hit_80miss</code> is -2.14%. That ordering is what a hit-rate story predicts. It is not a clean controlled sweep: those programs differ in loop structure and absolute work, not just the ratio, so I would not fit a line through them. The simulator above snaps to the four measured anchors instead of inventing points between them.</p>
+<p>On the other side, <code>poly2_alternating</code> (-0.62%), <code>poly4_rotating</code> (-0.90%), <code>meta_index_function</code> (-0.74%), and <code>meta_index_table</code> (-0.98%) are all within 1% of zero. Two shapes alternating on one read site, or a metatable <code>__index</code> fallback, is enough to erase the win. That is the designed boundary: the probe never removes a guard, it only skips an optional shortcut, and <code>lr_index</code> still owns all Lua semantics. When the shortcut does not pay for itself, the best it can do is stop being a win.</p>
+<p><code>mega_miss_changing_shape</code> (-9.66%) is the clearest loss, and its spread is the interesting part: IQR 80.89 ms on, 17.98 ms off, 94.71 ms profile. It creates a table, probes a missing key, adds the key, probes it, then deletes it again, twice per iteration over 2,000,000 iterations. Changing shape and frequent miss/invalidate churn is the worst case for an inline cache, and the run-to-run IQR says so loudly.</p>
+<p><code>field_call_scalars_loop</code> is the opposite: +60.68% with IQR 4.05 ms on versus 97.34 ms off. Same kind of contrast, other direction. Putting those two side by side in the dumbbell is the honest picture of the trade-off.</p>
+<p>The four controls (<code>control_numeric_loop</code> +0.37%, <code>control_closure_accum</code> +0.85%, <code>control_string_ops</code> +0.38%, <code>control_gc_alloc</code> -4.19%) are basically flat, which is what I want from code that does no string-field probing. <code>control_gc_alloc</code> creating and discarding tables sits a few percent below zero, consistent with allocation and GC noise rather than a probe effect.</p>
+<hr>
+</section>
+<section id="the-mono_read_hot-surprise" class="level2">
+<h2 class="anchored" data-anchor-id="the-mono_read_hot-surprise">The <code>mono_read_hot</code> surprise</h2>
+<p><code>mono_read_hot</code> is the workload I would have bet on. One table, one numeric field, one read per iteration, same shape from start to finish. It is as monomorphic as <code>mono_write_hot</code>.</p>
+<p>It came in at 575.98 ms on versus 547.13 ms off: <strong>-5.27%</strong>, with tight IQRs (2.88 ms on, 9.78 ms off). That is not a noise-level tie. It is a small, repeatable loss in the family where I expected the biggest win.</p>
+<p>I do not have a clean root-cause story for it yet. A read-only loop compiling to a different instruction shape, branch prediction, code layout, or simply paying for a probe check whose result is already obvious to the hardware are all plausible. Guessing which one would be easier than measuring it, and guessing is exactly what this benchmark suite was supposed to stop.</p>
+<p>This is why real measurements beat synthetic assumptions. If I had trained a rule from “monomorphic means the fast path helps”, <code>mono_read_hot</code> would have been labeled wrong. The honest taxonomy right now is narrower: hot monomorphic <em>writes</em>, scalar struct read/write mixes, and hot method dispatch win; a plain read-only hot loop does not, at least on this machine. I am keeping that anomaly visible instead of smoothing it into the average.</p>
+<p>That matters more now that there is a profile-driven advisor in the compiler. The Stage 7 rule only skips an optional probe when &gt;95% of samples at a site fall back, and I wrote about that boundary in <a href="../advisors-and-what-they-learned/">What the Advisors Are Actually Doing</a>. These numbers say the hit side of that decision is not automatically a win either. A profile of guard outcomes tells you where the shortcut runs; it does not tell you whether running it was worth the instructions.</p>
+<hr>
+</section>
+<section id="what-i-am-not-claiming" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-am-not-claiming">What I am not claiming</h2>
+<p>One Windows machine, 7 timed runs per mode, median and IQR only. That is enough to separate a 60% win from noise, not enough to prove a 2% difference is real. <code>mono_write_hot</code> landed at 291.36 ms median, just under the 300 ms floor I aimed for; the rest sit between 196.52 ms and 836.03 ms. <code>meta_index_function</code> at 196.52 ms is also under the target, so treat its -0.74% as noise rather than a finding.</p>
+<p>I am not retraining the advisor on this data, and I am not turning <code>--field-probe on</code> into a default. These workloads are deliberately synthetic loops amplified to expose the probe’s behavior. They are not a game benchmark, and the earlier post on <a href="../draw-calls-and-memory-boundaries/">guarded field-call passes</a> is a good reminder of how a believable micro-optimization can disappear inside a real program.</p>
+<p>The runner, the 17 workloads, and the research branch that carries them are where the measurements can be reproduced. The CSV stays out of git. The useful part of this log is not a headline speedup; it is that six workloads are more than 3% faster with the probe on, three are more than 3% slower, eight sit within ±3%, and the benchmark is now long enough to tell me which is which.</p>
+
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/flushwhy\.github\.io");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p><a href="https://flushwhy.github.io/labs">FlushLabs ↗</a></p>
+</div>   
+    <div class="nav-footer-center">
+<p>© 2026 Ryan Flush</p>
+</div>
+    <div class="nav-footer-right">
+<p>Published with <a href="https://quarto.org">Quarto</a></p>
+</div>
+  </div>
+</footer>
+
+
+
+
+</body></html>
