@@ -2,6 +2,7 @@
   {
     "listing": "/index.html",
     "items": [
+      "/posts/how-to-handle-mistakes/index.html",
       "/posts/field-probe-real-hardware/index.html",
       "/posts/luacomp-native-plugins-and-lsp/index.html",
       "/posts/advisors-and-what-they-learned/index.html",
@@ -26,6 +27,7 @@
   {
     "listing": "/posts.html",
     "items": [
+      "/posts/how-to-handle-mistakes/index.html",
       "/posts/field-probe-real-hardware/index.html",
       "/posts/luacomp-native-plugins-and-lsp/index.html",
       "/posts/advisors-and-what-they-learned/index.html",
