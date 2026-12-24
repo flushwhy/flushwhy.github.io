@@ -1,0 +1,325 @@
+---
+
+title: "How To Handle Mistakes"
+
+date: "2026-12-28"
+
+description: "How to handle mistakes, how to think about them, and how to disclose them."
+
+categories: [design, opinion, programming]
+
+---
+
+
+
+Mistakes can and will happen. I don't care how much you test, what architecture you use, or anything else. Mistakes don't matter. How you handle them does.
+
+
+
+When I work on **Luacomp**, which compiles Lua to LLVM IR alongside a C runtime and builds through Clang, I run AddressSanitizer (ASan) and memory checks. That catches a lot of bugs before they ever reach people.[^1]
+
+
+
+Still, checks are not a guarantee. Every tool I ship is going to break in some way I did not see coming. The only part I actually control is what I do the moment I find out.
+
+
+
+[^1]: By "people," I mean developers and users running Luacomp or my other software directly—not end users of apps someone else builds with it.
+
+
+
+## This isn't planning for failure
+
+
+
+Saying "mistakes will happen" sounds pessimistic if you read it wrong. It is not an excuse to write sloppy code or skip tests.
+
+
+
+I still test hard. I still run sanitizers, audits, and CI checks. Planning to handle mistakes just means refusing to pretend your first pass is bulletproof.
+
+
+
+The real trap is silence. Waiting to speak up until a fix is completely polished looks neat from the outside. For anyone currently hitting the bug, silence is much worse.
+
+
+
+- **Waiting in silence:** Users hit weird behavior with no warning. They waste time debugging their own setup. Worse, trust drops when they find out you already knew.
+
+- **Disclosing early:** Say what broke right away. Show users how to check if they are affected. Give them a workaround while you ship the real fix in parallel.
+
+
+
+```{=html}
+
+<figure style="margin: 1.75rem 0; background: #fbf8f1; border-radius: 20px; padding: 20px 18px 16px;">
+
+  <div style="font-size: 16px; font-weight: 650; color: #2e342d; margin-bottom: 12px;">Response timeline when something breaks</div>
+
+  <svg style="display: block; width: 100%; height: auto; max-width: 100%;" viewBox="0 0 640 218" role="img" aria-label="Response timeline: Mistake happens, Notice and verify, then two parallel tracks for Disclose plus workaround and Root-cause fix, followed by Guardrail so it can't repeat, and Release and follow-up.">
+
+    <line x1="68" y1="108" x2="178" y2="108" stroke="#315b43" stroke-width="2.5"/>
+
+    <path d="M 192 108 L 222 108 L 222 52 L 246 52" fill="none" stroke="#b86648" stroke-width="2.5"/>
+
+    <path d="M 192 108 L 222 108 L 222 164 L 246 164" fill="none" stroke="#315b43" stroke-width="2.5"/>
+
+    <path d="M 398 52 L 422 52 L 422 108 L 444 108" fill="none" stroke="#b86648" stroke-width="2.5"/>
+
+    <path d="M 398 164 L 422 164 L 422 108 L 444 108" fill="none" stroke="#315b43" stroke-width="2.5"/>
+
+    <line x1="518" y1="108" x2="546" y2="108" stroke="#315b43" stroke-width="2.5"/>
+
+
+
+    <rect x="6" y="76" width="96" height="64" rx="14" fill="#f4e5de" stroke="#b86648" stroke-width="1.5"/>
+
+    <text x="54" y="103" text-anchor="middle" font-size="13" font-weight="600" fill="#2e342d">Mistake</text>
+
+    <text x="54" y="121" text-anchor="middle" font-size="13" fill="#555c52">happens</text>
+
+
+
+    <rect x="114" y="76" width="84" height="64" rx="14" fill="#e8e1d2"/>
+
+    <text x="156" y="103" text-anchor="middle" font-size="13" font-weight="600" fill="#2e342d">Notice</text>
+
+    <text x="156" y="121" text-anchor="middle" font-size="13" fill="#555c52">&amp; verify</text>
+
+
+
+    <text x="322" y="16" text-anchor="middle" font-size="13" font-weight="600" fill="#555c52">Run in parallel</text>
+
+
+
+    <rect x="246" y="24" width="152" height="56" rx="14" fill="#f4e5de" stroke="#b86648" stroke-width="1.5"/>
+
+    <text x="322" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="#2e342d">Disclose plainly</text>
+
+    <text x="322" y="66" text-anchor="middle" font-size="13" fill="#555c52">+ share workaround</text>
+
+
+
+    <rect x="246" y="136" width="152" height="56" rx="14" fill="#e3ece6" stroke="#315b43" stroke-width="1.5"/>
+
+    <text x="322" y="160" text-anchor="middle" font-size="13" font-weight="600" fill="#2e342d">Root-cause fix</text>
+
+    <text x="322" y="178" text-anchor="middle" font-size="13" fill="#555c52">+ verify clean state</text>
+
+
+
+    <rect x="444" y="76" width="88" height="64" rx="14" fill="#e3ece6" stroke="#315b43" stroke-width="1.5"/>
+
+    <text x="488" y="103" text-anchor="middle" font-size="13" font-weight="600" fill="#2e342d">Guardrail</text>
+
+    <text x="488" y="121" text-anchor="middle" font-size="13" fill="#555c52">fail loudly</text>
+
+
+
+    <rect x="546" y="76" width="88" height="64" rx="14" fill="#315b43"/>
+
+    <text x="590" y="103" text-anchor="middle" font-size="13" font-weight="600" fill="#fbf8f1">Release</text>
+
+    <text x="590" y="121" text-anchor="middle" font-size="13" fill="#e3ece6">&amp; follow-up</text>
+
+  </svg>
+
+  <figcaption style="font-size: 14px; line-height: 1.5; color: #555c52; margin-top: 10px;">Disclosure does not wait for the patch. Users get honesty and a workaround while the fix and guardrail are being built.</figcaption>
+
+</figure>
+
+```
+
+
+
+## Example 1: The shared index overwrite
+
+
+
+This one happened in `flushwhy/homebrew-tap` across PRs #36, #37, and #39. Two scheduled workflows updated a shared `release.json` file. Instead of merging their own repo's records, each workflow overwrote the whole file.
+
+
+
+PR #37 (`b7cc08a`) cut 29 release records down to 4, with a diff of `+1 / -10,322`. It wiped out all 25 Fe release records and left only 4 Luacomp records: `rolling`, `v0.2.2`, `v0.2.1`, and `v0.2.0`. PR #36 did the exact same thing from Fe's side.
+
+
+
+- **29** clean base records (25 Fe + 4 Luacomp)
+
+- **4** records left after PR #37 wiped Fe
+
+- **29** restored in PR #39 with guards
+
+
+
+```{=html}
+
+<figure style="margin: 1.75rem 0; background: #fbf8f1; border-radius: 20px; padding: 20px 18px 16px;">
+
+  <div style="font-size: 16px; font-weight: 650; color: #2e342d; margin-bottom: 12px;">Shared release.json before, during, and after</div>
+
+  <svg style="display: block; width: 100%; height: auto; max-width: 100%;" viewBox="0 0 640 198" role="img" aria-label="Horizontal bar comparison of release.json records. Clean base commit cbda3996 has 29 records: 25 Fe and 4 Luacomp. PR #37 overwrite has 4 Luacomp records and 25 Fe wiped. PR #39 recovery restores 29 records: 25 Fe with v0.9.2 and 4 Luacomp with v0.2.2.">
+
+    <text x="8" y="24" font-size="14" font-weight="600" fill="#2e342d">Clean base (cbda3996)</text>
+
+    <text x="632" y="24" text-anchor="end" font-size="14" font-weight="600" fill="#315b43">29 total</text>
+
+    <rect x="8" y="34" width="538" height="24" rx="8" fill="#315b43"/>
+
+    <text x="20" y="51" font-size="13" font-weight="600" fill="#fbf8f1">25 Fe</text>
+
+    <rect x="550" y="34" width="82" height="24" rx="8" fill="#b86648"/>
+
+    <text x="591" y="51" text-anchor="middle" font-size="13" font-weight="600" fill="#fbf8f1">4 Lua</text>
+
+
+
+    <text x="8" y="92" font-size="14" font-weight="600" fill="#2e342d">PR #37 overwrite (b7cc08a)</text>
+
+    <text x="632" y="92" text-anchor="end" font-size="14" font-weight="600" fill="#b86648">4 left (−25)</text>
+
+    <rect x="8" y="102" width="538" height="24" rx="8" fill="#e8e1d2" stroke="#b86648" stroke-width="1.5" stroke-dasharray="6 4"/>
+
+    <text x="277" y="119" text-anchor="middle" font-size="13" font-weight="600" fill="#7d3e27">25 Fe records wiped (+1 / −10,322 diff)</text>
+
+    <rect x="550" y="102" width="82" height="24" rx="8" fill="#b86648"/>
+
+    <text x="591" y="119" text-anchor="middle" font-size="13" font-weight="600" fill="#fbf8f1">4 Lua</text>
+
+
+
+    <text x="8" y="160" font-size="14" font-weight="600" fill="#2e342d">PR #39 recovery + guard + queue</text>
+
+    <text x="632" y="160" text-anchor="end" font-size="14" font-weight="600" fill="#315b43">29 restored</text>
+
+    <rect x="8" y="170" width="538" height="24" rx="8" fill="#315b43"/>
+
+    <text x="20" y="187" font-size="13" font-weight="600" fill="#fbf8f1">25 Fe (incl. v0.9.2)</text>
+
+    <rect x="550" y="170" width="82" height="24" rx="8" fill="#b86648"/>
+
+    <text x="591" y="187" text-anchor="middle" font-size="13" font-weight="600" fill="#fbf8f1">4 Lua</text>
+
+  </svg>
+
+  <figcaption style="font-size: 14px; line-height: 1.5; color: #555c52; margin-top: 10px;">Record counts in <code>release.json</code>. PR #39 merged only valid updated entries on top of clean commit <code>cbda3996</code>.</figcaption>
+
+</figure>
+
+```
+
+
+
+Fixing it in PR #39 took four concrete steps:
+
+
+
+- **Restore from clean truth.** Start from base commit `cbda3996`, right before both broken PRs.
+
+- **Merge only valid updates.** Bring back Fe's 25 entries (including `v0.9.2`) and Luacomp's 4 entries (including `v0.2.2`) for a total of 29.
+
+- **Fix the workflow pattern.** Both workflows now fetch into temp files and run a shared per-repo merge script instead of rewriting the whole file.
+
+- **Add guards that stop bad runs.** A new check fails loudly if any repo disappears or if the total record count drops. Commit `4a86830` also added a shared `concurrency` group (`release-json-update`, with `cancel-in-progress: false`) so runs queue cleanly instead of racing.
+
+
+
+## Example 2: Silent profile clobbering
+
+
+
+Not every bug crashes. Some bugs return exit code zero while quietly throwing away your data.
+
+
+
+During a `ponytail-audit` pass on the `flushwhy/luacomp` `research` branch, we caught this before trusting real benchmark numbers. Running with `LUACOMP_PROFILE=p.json` and `--field-probe off` skipped every `lr_profile_event`. Then `lr_profile_dump` happily overwrote a good training profile with zero entries.
+
+
+
+> **The lesson:** Guard against silent data loss, not just crashes. In the same pass, we also caught a cross-workload join check gap in `tools/intelligence/intelligence/schema.py` and `evaluate.py`. Catching quiet bugs early beats realizing your benchmarks were empty weeks later.
+
+
+
+## Example 3: Getting audited honestly
+
+
+
+I am not a security engineer. That is why I asked for a real audit on `flushwhy/updater3000` and worked through the findings in PR #42 (`4e51980`).
+
+
+
+Asking for help beats acting like you already know every edge case. All 8 CI and security checks are green now, and we fixed every must-fix and should-fix item from the audit.
+
+
+
+- **3 Must-fix supply-chain gaps (Fixed):** Pinned `append-release-sponsors.yml` and `release-please-action` to 40-char SHAs, and added `actions/attest-build-provenance` on `SHA256SUMS` and `manifest.json`.
+
+- **6 Should-fix Go hardening items (Fixed):** Added Windows owner-only lock dir ACL via `ensurePrivateDir`, scoped the lock key with `installRoot`, waited for exit before taking the lock on Windows, passed a custom `maxTargetSize`, split HTTP timeouts, and rejected non-regular files with `openRegularFile`.
+
+- **Remaining edges named plainly (Open):** Still worth capping `Content-Length` and watching the first tagged release attestation in practice.
+
+
+
+```{=html}
+
+<figure style="margin: 1.75rem 0; background: #fbf8f1; border-radius: 20px; padding: 20px 18px 16px;">
+
+  <div style="font-size: 16px; font-weight: 650; color: #2e342d; margin-bottom: 12px;">Three defense layers working together</div>
+
+  <svg style="display: block; width: 100%; height: auto; max-width: 100%;" viewBox="0 0 640 210" role="img" aria-label="Three stacked defense layers: Layer 1 Tests and ASan (catch early) for Luacomp; Layer 2 Guards and schema checks (fail loudly) for Homebrew Tap and Luacomp research; Layer 3 Honest disclosure and fast updates (contain the rest) for Updater3000 and releases.">
+
+    <rect x="8" y="14" width="624" height="52" rx="14" fill="#e3ece6" stroke="#315b43" stroke-width="1.5"/>
+
+    <text x="26" y="38" font-size="14" font-weight="600" fill="#315b43">1. Tests &amp; ASan</text>
+
+    <text x="26" y="55" font-size="13" fill="#2e342d">Catch memory bugs and bad builds early.</text>
+
+    <text x="614" y="45" text-anchor="end" font-size="13" font-weight="600" fill="#315b43">Luacomp</text>
+
+
+
+    <rect x="8" y="79" width="624" height="52" rx="14" fill="#e8e1d2" stroke="#555c52" stroke-width="1.5"/>
+
+    <text x="26" y="103" font-size="14" font-weight="600" fill="#2e342d">2. Guards &amp; schema checks</text>
+
+    <text x="26" y="120" font-size="13" fill="#555c52">Fail loudly instead of silently wiping data.</text>
+
+    <text x="614" y="110" text-anchor="end" font-size="13" font-weight="600" fill="#555c52">Homebrew Tap &amp; Luacomp</text>
+
+
+
+    <rect x="8" y="144" width="624" height="52" rx="14" fill="#f4e5de" stroke="#b86648" stroke-width="1.5"/>
+
+    <text x="26" y="168" font-size="14" font-weight="600" fill="#7d3e27">3. Honest disclosure &amp; fast updates</text>
+
+    <text x="26" y="185" font-size="13" fill="#2e342d">Contain what slips through and fix it in the open.</text>
+
+    <text x="614" y="175" text-anchor="end" font-size="13" font-weight="600" fill="#7d3e27">Updater3000 &amp; releases</text>
+
+  </svg>
+
+  <figcaption style="font-size: 14px; line-height: 1.5; color: #555c52; margin-top: 10px;">No single layer stops every mistake. Together they keep failures smaller, louder, and faster to recover from.</figcaption>
+
+</figure>
+
+```
+
+
+
+## What I Actually Do When Something Breaks
+
+
+
+Here is the short checklist I try to follow every time something goes sideways:
+
+
+
+1. **Contain or freeze the damage.** Stop the workflow, pause the release, or pull the bad path so it stops writing over good state.
+
+2. **Tell users plainly.** Say what happened, how to check if they are hit, and any workaround. Do not wait until the patch is pretty.
+
+3. **Restore from clean truth.** Go back to the last known good state (like `cbda3996`) and bring forward only the valid changes.
+
+4. **Fix the root cause and add a guardrail.** Patch the bug, then add a check that makes the exact same mistake fail loudly next time.
+
+5. **Write down what was not checked.** Be honest about open edges, unverified paths, and what still needs watching on the next release.
