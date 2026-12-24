@@ -5,7 +5,6 @@ description: "How to handle mistakes, how to think about them, and how to disclo
 categories: [design, opinion, programming]
 ---
 
-
 Mistakes can and will happen. I don't care how much you test, what architecture you use, or anything else. Mistakes don't matter. How you handle them does.
 
 
