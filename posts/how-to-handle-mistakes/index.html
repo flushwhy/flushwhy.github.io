@@ -6,8 +6,10 @@
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
+<meta name="dcterms.date" content="2026-12-28">
+<meta name="description" content="How to handle mistakes, how to think about them, and how to disclose them.">
 
-<title>index – flushwhy</title>
+<title>How To Handle Mistakes – flushwhy</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -149,17 +151,43 @@ ul.task-list li input[type="checkbox"] {
 </nav>
     </div>
 <!-- main -->
-<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"></header>
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">How To Handle Mistakes</h1>
+  <div class="quarto-categories">
+    <div class="quarto-category">design</div>
+    <div class="quarto-category">opinion</div>
+    <div class="quarto-category">programming</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    How to handle mistakes, how to think about them, and how to disclose them.
+  </div>
+</div>
 
 
+<div class="quarto-title-meta">
+
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">December 28, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
 
 
-<hr>
-<p>title: “How To Handle Mistakes”</p>
-<p>date: “2026-12-28”</p>
-<p>description: “How to handle mistakes, how to think about them, and how to disclose them.”</p>
-<p>categories: [design, opinion, programming]</p>
-<hr>
+</header>
+
+
 <p>Mistakes can and will happen. I don’t care how much you test, what architecture you use, or anything else. Mistakes don’t matter. How you handle them does.</p>
 <p>When I work on <strong>Luacomp</strong>, which compiles Lua to LLVM IR alongside a C runtime and builds through Clang, I run AddressSanitizer (ASan) and memory checks. That catches a lot of bugs before they ever reach people.<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a></p>
 <p>Still, checks are not a guarantee. Every tool I ship is going to break in some way I did not see coming. The only part I actually control is what I do the moment I find out.</p>
